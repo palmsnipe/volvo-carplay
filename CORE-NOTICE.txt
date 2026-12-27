@@ -1,0 +1,17 @@
+CarPlay Core | Personal, noncommercial project
+Made from Lysview (https://github.com/Lystic317/lysviewv2.0) by way of CarPlay Full (https://github.com/nis057489/Sensus_Fullscreen_Carplay).
+Changed by nis057489 in December 2026: only CarPlay is left, split into a core and an example, with up to 60 pictures a second.
+Experimental. Not affiliated with Volvo or Apple.
+
+Copyright (C) 2026 Zephyre195
+Copyright (C) 2026 aaayd (https://github.com/aaayd): the window, log, H.264, video decoder and drawing code come from
+SensusAuto 0.1.0-beta and SensusMirror 0.2.2-beta (https://github.com/aaayd/SPAppstore-Repo, branch beta).
+
+This program is free software: GNU General Public License version 2, see GPL-2.0.txt. It comes without any warranty.
+Its source code goes with every copy, or is offered where the copy came from.
+
+The small runtime and CE build tools are by X119 and OpenIHU contributors: see openihu.txt (MIT).
+Credit to sls13n for Sensus Qt interface research (MIT).
+OpenIHU also showed that CarPlay can fill a Sensus screen, and what size in millimetres it needs.
+
+No vehicle software, CarPlay implementation or Qt libraries are included.
