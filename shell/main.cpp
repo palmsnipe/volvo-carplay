@@ -12,7 +12,7 @@ void operator delete(void *) noexcept {}                 /* nothing here is ever
 void operator delete(void *, unsigned int) noexcept {}
 
 extern "C" { wchar_t g_base[260], g_data[300]; }
-static const core_app app = { g_data, L"Northline-logs" };
+static const core_app app = { g_data, L"Northline-logs", 0 };
 
 static QString qs(const wchar_t *s) { return QString::fromWCharArray((const ushort_t *)s, (int)ihu_wcslen(s)); }
 static void on_qt_message(QtMsgType type, const QMessageLogContext &, const QString &text) { LOG("[qt %d] %S", (int)type, (const wchar_t *)text.utf16()); }

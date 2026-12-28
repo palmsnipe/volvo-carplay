@@ -136,7 +136,7 @@ static void report_path(wchar_t *path, int kind, int index)
 
 void report_line(int summary, const char *text)
 {
-  static const char header[] = "test,elapsed_ms,interval_ms,received,decoded,drawn,swaps,uploaded,shared,direct,dim,live,lent\r\n";
+  static const char header[] = "test,elapsed_ms,interval_ms,received,decoded,drawn,swaps,uploaded,shared,direct,dim,live,lent,map_decoded,cluster_draws,display,route,dim_rate\r\n";
   wchar_t path[340];
   if (usb_result() == 2) usb_status(1);
   report_path(path, summary ? 2 : 1, run);

@@ -1,4 +1,4 @@
-// Northline 0.3.0, GPL-2.0-only
+// Northline 0.4.0, GPL-2.0-only
 #pragma once
 #ifdef __cplusplus
 extern "C" {
@@ -14,6 +14,7 @@ int bench_seconds(void);
 int bench_fps(void);
 int bench_pending(void);
 int usb_result(void);
+int dim_report(void);
 void report_line(int summary, const char *text);
 void bench_flush(void);
 #ifdef __cplusplus

@@ -1,10 +1,10 @@
-// Northline 0.3.0 · palmsnipe, 2026-12-28. GPL-2.0-only.
+// Northline 0.4.0 · palmsnipe, 2026-12-28. GPL-2.0-only.
 // The GUI samples cumulative counters. No file operations on the GL or GUI thread.
 #include "internal.h"
 #include "benchmark.h"
 
 enum { OFF, ARMED, RUNNING, DONE, PARTIAL };
-typedef struct { u32 input, decoded, drawn, swaps[3]; } totals;
+typedef struct { u32 input, decoded, drawn, swaps[3], maps, cluster; } totals;
 static u32 incoming, presented[3];
 static totals first, last;
 static int state, result, elapsed_s;
@@ -35,6 +35,8 @@ static totals sample(void)
   s.input = __atomic_load_n(&incoming, __ATOMIC_RELAXED);
   s.decoded = video_pictures;
   s.drawn = screen_drawn;
+  s.maps = map_pictures;
+  s.cluster = display_drawn;
   for (int i = 0; i < 3; ++i) s.swaps[i] = __atomic_load_n(&presented[i], __ATOMIC_RELAXED);
   return s;
 }
@@ -78,10 +80,11 @@ static void record(u32 now, const char *stop)
   u32 dt = now - prior, elapsed = now - began;
   totals s = sample();
   if (dt) {
-    row(0, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d\r\n",
+    row(0, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d,%u,%u,%d,%d,%d\r\n",
         number, elapsed, dt, s.input-last.input, s.decoded-last.decoded, s.drawn-last.drawn,
         swaps(s,last), s.swaps[0]-last.swaps[0], s.swaps[1]-last.swaps[1], s.swaps[2]-last.swaps[2],
-        dim_state, carplay_live, carplay_lent);
+        dim_state, carplay_live, carplay_lent,
+        s.maps-last.maps, s.cluster-last.cluster, display_state, carplay_route, dim_rate);
     last = s; prior = now;
   }
   if (!stop && elapsed < 60000) return;
@@ -99,6 +102,8 @@ static void record(u32 now, const char *stop)
       number, stop ? stop : "Complete", width, height, elapsed, started_dim, dim_state);
   row(1, "Frames received %u, decoder outputs %u, drawn %u, fresh swaps %u (%d.%d fps)\r\n",
       s.input-first.input, s.decoded-first.decoded, s.drawn-first.drawn, total, result/10, result%10);
+  row(1, "Driver map: %u decoder outputs, %u cluster draws. Display state %d, route %d.\r\n",
+      s.maps-first.maps, s.cluster-first.cluster, display_state, carplay_route);
   row(1, "Direct %u, shared %u, uploaded %u. Longest swap gap %u ms, gaps over 100 ms %u. Missing rows %d.\r\n\r\n",
       s.swaps[2]-first.swaps[2], s.swaps[1]-first.swaps[1], s.swaps[0]-first.swaps[0], worst, gaps, lost_rows);
   LOG("[benchmark] %u %s in %u ms: %u swaps, %d.%d fps, %u ms max gap, %d missing rows",
@@ -148,4 +153,29 @@ void bench_tick(int fullscreen)
 void bench_exit(void)
 {
   if (state == RUNNING) record(GetTickCount(), "Partial - app closed");
+}
+
+// Keep the last phone session's result available after the USB port is freed.
+// DIM_LIVE means the phone sent data. A separate thread draws the cluster.
+int dim_report(void)
+{
+  static int phone, last, prev_state = -99, prev_layer, prev_route, prev_rate;
+  static u32 base;
+  int connected = carplay_link == LINK_PHONE;
+  int state = dim_state, layer = display_state, route = carplay_route, rate = dim_rate;
+  if (connected && !phone) { last = 0; base = display_drawn; }
+  if (connected && state != DIM_WAITS && state != DIM_OFF) {
+    if (state < 0) last = state;
+    else if (route == 2) last = 6;
+    else if (state == DIM_LIVE && display_drawn != base) last = 5;
+    else if (state == DIM_LIVE) last = 7;
+    else if (last != 5) last = state;
+  }
+  if (state != prev_state || layer != prev_layer || route != prev_route || phone != connected || rate != prev_rate) {
+    LOG("[dim] phone %d, state %d, request %d, chip %d, route %d, display %d, decoded %u, drawn %u, result %d",
+        connected, state, rate, dim_chip, route, layer, map_pictures, display_drawn, last);
+    prev_state = state; prev_layer = layer; prev_route = route; prev_rate = rate;
+  }
+  phone = connected;
+  return last;
 }

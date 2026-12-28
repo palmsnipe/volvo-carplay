@@ -40,3 +40,13 @@ The local screen.c adapts Core rendering. First-connection EGL trials and
 presentation counts draw on Shrimpwoo's 0.1.16 and 0.1.17 (c475f45, adfe60b).
 Northline keeps fallback rendering and adds a timed benchmark, USB reports,
 copy status, camera and call handling and regression tests.
+
+Northline 0.4.0, 2026-12-28. Changes by palmsnipe.
+The base CarPlay Core revision is 59d4c5e by nis057489 and contributors.
+Local adaptations in core/driver-display.patch and the session and regression
+code use selected fixes by alew3 for delayed video, map restoration, display
+thread lifetime, orderly exit, decoder shutdown and log formatting. See
+https://github.com/alew3/Sensus-CarPlay-Core and the individual PRs in README.md.
+Northline also respects hidden map layers, reports actual draw counters, and
+offers persistent 30 or 60 fps requests for the map. Radio priority follows
+CarPlay Full 0.6.6. IHU 3.0 code paths are not built into Northline.

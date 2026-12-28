@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.3.0 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.0 on 2026-12-28. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -297,7 +297,7 @@ private:
    * pictures do not wait for this: see onPicture */
   // These properties are controlled only by the core. Avoid allocating Qt values
   // and waking up the page for the same state over and over, including when hidden.
-  int published[11] = {-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99};
+  int published[12] = {-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99};
   void publish(int i, const char *key, int v)
   {
     if (v != published[i] && root()) {
@@ -320,6 +320,7 @@ private:
     resumeAfterCamera();
     bench_tick(allowed && shown && last.layoutState == 4);
     if (published[7] != bench_state()) updateBadge();
+    publish(11, "mapResult", dim_report());
     publish(10, "usbState", usb_result());
     publish(6, "lent", carplay_lent);
     publish(7, "testState", bench_state());

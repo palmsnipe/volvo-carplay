@@ -1,0 +1,115 @@
+--- a/display.c
++++ b/display.c
+@@ -391,5 +391,7 @@
+     int n = planes(p, 0);
+     for (int i = 0; i < n; i++) {
+-      if (p[i].middle || !p[i].kind || (p[i].hidden && aside_never)) continue;      /* a hidden one painted over would show the car's own map at every change */
++      // Northline only uses a map layer that Sensus has enabled.
++      if (p[i].middle || !p[i].kind) continue;
++      if (p[i].hidden) { if (aside.on) put_back(); continue; }
+       there = 1;
+       if (aside.on && (taken_back() || p[i].bytes > aside.room || aside.again > 100)) { LOG("[screen] layer %d is given back: %u bytes, set up again %u times", aside.layer, p[i].bytes, aside.again); aside_never = 1; put_back(); break; }      /* with the next look the other way */
+@@ -443,4 +445,20 @@
+ }
+
++/* An app that was ended by force with the map on show leaves the layer led aside: the driver has its last picture until a map comes once more. So
++ * the next start gives it back at once. 0: to be tried again, as the car hides the layer just now, or show_thread() is at work, which does the same
++ * by itself, and what is led aside then is our own. Both are called on one thread, display_show(1) and this. 1: done, or it cannot be done here */
++int display_left(void)
++{
++  static plane p[MOST_PLANES];
++  static int can;
++  if (display_state > 0) return 0;
++  if (!can) can = dll_load("libomxr_core.dll") ? 1 : -1;      /* see display_show. Once only, as each time is a line in the log */
++  if (can < 0) return 1;
++  int seen = 0, n = planes(p, 0);
++  if (!du) return 1;                                   /* the chip cannot be read */
++  for (int i = 0; i < n; i++) if (!p[i].middle) { seen = 1; if (p[i].kind == ARGB8888 && !GROUP[p[i].out] && !p[i].also) led_before(&p[i], (p[i].bytes + 4095) & ~4095u); }
++  return seen;
++}
++
+ void display_show(int what)                            /* 0: off, 1: the iPhone's map */
+ {
+@@ -450,4 +468,5 @@
+   wanted = what;
+   display_state = what;
+-  if (!thread_start("driver display", show_thread, (void *)what, 0, 252)) display_state = DISPLAY_NONE;
+-}
++  HANDLE t = thread_start("driver display", show_thread, (void *)what, 0, 252);
++  if (t) CloseHandle(t); else display_state = DISPLAY_NONE;      /* it goes on without its handle. One is started each time that the map comes */
++}
+--- a/map.c
++++ b/map.c
+@@ -16,4 +16,5 @@
+ static int stream_now(void);
+ static int strikes, slow;                              /* see dim_watch */
++static int look_back;                                  /* the map was on at the last start, see display_left */
+ enum { MAP_W = 640, MAP_H = 384 };                     /* the rows of the driver display that can be seen, in whole blocks of 16 */
+ /* What can be seen of it between the gauges, measured on a photo of the test colours: 463 of the 640 dots at the narrowest place, in the middle. An
+@@ -288,4 +289,6 @@
+   static u32 looked, taken, drawn_at, tries_at, held, since, attached;
+   static int tries, phone_was;
++  static u32 looked_back;
++  if (look_back && now - looked_back >= 1000) { looked_back = now; look_back = !display_left(); }
+   if (changed) {
+     changed = 0; tries = 0; slow = slow > 1 ? slow : 0; strikes = 0;
+@@ -353,4 +356,7 @@
+
+ void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
++/* An orderly end: the unit did not go down, so no mark may tell the next start that it did. The map's decoder takes its own away as it closes, and
++ * map_closed() waits for that only if it has been stopped. */
++void map_end(void) { stop(); map_trying(0); map_asking(0); }
+ void dim_map(int rate)
+ {
+@@ -360,3 +366,3 @@
+ }
+ void dim_way(int chip) { dim_chip = chip != 0; keep_mark(L"map-chip", dim_chip); }      /* from the next connection on: another decoder would need a whole picture */
+-void map_was_on(int rate) { no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
++void map_was_on(int rate) { look_back = 1; no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
+--- a/video.c
++++ b/video.c
+@@ -101,4 +101,5 @@
+ static volatile u32 at_state;
+ static volatile int broken;                            /* errors since the last picture */
++static volatile int taking;                            /* the picture thread has a buffer of the decoder in hand */
+ #define PORT_WORDS 24
+ static u32 port[2][PORT_WORDS];
+@@ -212,4 +213,5 @@
+   if (at_state == STATE_IDLE) go_to(STATE_LOADED, "loaded");
+   lock_in(&lk); picture_mode = 0; lock_out(&lk);
++  for (int i = 0; taking && i < 500; i++) Sleep(1);    /* a copy, or in the map's the wait before it: both end by themselves */
+   for (int i = 0; i < MOST; i++) {
+     if (in_all[i]) dec->release(dec, first_port, in_all[i]);
+@@ -641,7 +643,7 @@
+       omx_buffer *b = 0;
+       int run;
+-      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; lock_out(&lk);
++      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; taking = b && run; lock_out(&lk);
+       if (b) { if (run) refill(b); continue; }
+-      lock_in(&lk); run = picture_mode; if (out_got != out_put) b = out_full[out_got++ % 64]; lock_out(&lk);
++      lock_in(&lk); run = picture_mode; if (out_got != out_put) b = out_full[out_got++ % 64]; taking = b && run; lock_out(&lk);
+       if (!b) break;
+       if (!run) continue;
+--- a/internal.h
++++ b/internal.h
+@@ -31,4 +31,5 @@
+ void map_beat(u32 now, int session);                   /* on carplay.c's thread */
+ void map_gone(void);
++void map_end(void);                                    /* the app ends */
+ void map_was_on(int rate);
+ int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
+@@ -55,4 +56,5 @@
+ void display_crashed(void);                            /* the car's own picture back, before anything else */
+ void display_show(int what);
++int display_left(void);                                /* gives back what an app that was ended by force has left */
+
+ /* ---- convert.c ---- */
+--- a/util.c
++++ b/util.c
+@@ -22,5 +22,5 @@
+       if (neg) PUT('-');
+       for (int k = n + neg; k < width; k++) PUT(zero ? '0' : ' ');
+-      while (n) PUT(t[--n]);
++      while (n--) PUT(t[n]);                           /* not in PUT itself: it does not look at what it is given once there is no room */
+     } else PUT(*f);
+   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Modified by palmsnipe for Northline on 2026-12-27 for 0.2.0. See NOTICE.txt and README.md.
+# Modified by palmsnipe for Northline on 2026-12-28 for 0.4.0. See NOTICE.txt and README.md.
 """Build the Northline CarPlay-only ARM package for Homebrew."""
 import zipfile
 import hashlib
@@ -57,7 +57,13 @@ def program(app, conf, out):
     tc.imports("coredll", [os.path.join(SDK, "spec", "coredll.spec")] + more)
     qt = os.path.join(app, "qt.imports")
     tc.cxx_imports("qt", qt if os.path.exists(qt) else os.path.join(SHELL, "qt.imports"))
-    flags = tc.cflags + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + CORE, "-I" + os.path.join(HERE, "core"), "-ffile-prefix-map=%s=." % HERE,
+    # Patch only the temporary build tree. Keep the official submodule pristine.
+    overlay = Path(out) / "core32"
+    shutil.rmtree(overlay, ignore_errors=True)
+    shutil.copytree(CORE, overlay)
+    subprocess.run(["git", "apply", "--no-index", "--directory=build/core32",
+                    "core/driver-display.patch"], cwd=HERE, check=True)
+    flags = tc.cflags + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + str(overlay), "-I" + CORE, "-I" + os.path.join(HERE, "core"), "-ffile-prefix-map=%s=." % HERE,
                          "-ffile-prefix-map=%s=app" % app, '-DAPP_VERSION="%s"' % conf["VersionName"], '-DAPP_NAME="%s"' % conf["ApplicationName"]]
     objs = decoder(tc, flags, out)
     for name, folder in (("core", CORE), ("app", SHELL)):
@@ -70,7 +76,10 @@ def program(app, conf, out):
             overrides = os.path.join(HERE, "core")
             sources = [os.path.join(overrides, os.path.basename(f)) if os.path.basename(f) in ("carplay.c", "log.c", "screen.c") else f for f in sources]
             sources.append(os.path.join(overrides, "benchmark.c"))
-            neon = os.path.join(CORE, "convert.c")
+            # Northline supports the 3.2 display and session lifecycle only.
+            sources = [str(overlay / Path(f).name) if Path(f).parent == Path(CORE) else f
+                       for f in sources if Path(f).name not in ("car30.c", "graph30.c", "plane.c", "rejoin30.c")]
+            neon = str(overlay / "convert.c")
             sources.remove(neon)
             objs += compile_all(tc.cc, flags + ["-mfpu=neon"], [neon], objdir)
         objs += compile_all(tc.cc, flags, sources, objdir)

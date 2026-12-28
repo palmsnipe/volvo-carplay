@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.3.0 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.0 on 2026-12-28. See NOTICE.txt.
 // Northline - the page: how things stand, one button, and the place for the iPhone's picture. From Lysview, with all else taken out.
 //
 // The window covers all 768 x 1024 pixels, see-through; shell/shell.cpp sets the properties below. 748 x 856 of it are the app's in
@@ -31,6 +31,7 @@ Item {
     property bool showRate: false
     property int drawRate: -1
     property int dim: 0                           // the iPhone's map on the driver display: 0 off, 1 waits for the iPhone, 2 it has to be connected again, 3 it is asked, 4 it sends none, 5 there; below 0: why not (DIM_ in carplay_core.h)
+    property int mapResult: 0
     property int dimRate: 0                       // pictures a second that were chosen, 0: never
     property int dimChip: 0                       // 1: the car's video chip decodes the map, 0: the processor
     property int route: 0                         // who guides a route: 0 nobody, 1 the iPhone, 2 the car's own navigation, which ends the iPhone's
@@ -83,11 +84,22 @@ Item {
         return "The iPhone is connected."
     }
 
-    // 60 a second, decoded by the processor: in the car an iPhone sent about half of what it was asked for, and the video chip is CarPlay's.
-    // CarPlay Full 0.3.0 let one choose; what was chosen there is changed once. If the processor's decoder ends the app, the core takes the video chip by itself.
-    function dimBest() { command(5, 0); command(4, 60) }
-    onDimRateChanged: if (dimRate === 30 && dim === 1) dimBest()
-    onDimChanged: if (dimRate === 30 && dim === 1) dimBest()
+    // Choose before connecting. Preserve the saved decoder fallback across starts.
+    function mapMode(rate) {
+        if (rate && !dimChip) command(5, 0)
+        command(4, rate)
+    }
+    property bool mapOn: dim > 0 || dim < -3
+    property string lastMap: {
+        if (mapResult === 5) return "Last connection · map drawn"
+        if (mapResult === 7) return "Map received · check Show Map in Sensus"
+        if (mapResult === 6) return "End the route in Volvo navigation first"
+        if (mapResult === 2) return "Reconnect with Northline open"
+        if (mapResult === 4 || mapResult === 3) return "No map yet · start an iPhone route"
+        if (mapResult === -5) return "Map paused · try 30 fps"
+        if (mapResult === -4) return "Map decoder unavailable"
+        return ""
+    }
 
     // The iPhone learns of the map when it connects, so it is chosen while CarPlay is not on the screen.
     property string dimSays: {
@@ -98,10 +110,11 @@ Item {
         if (dim === -1) return "The iPhone did not connect with it, so it was turned off."
         if (dim > 0 && route === 2) return "The car's own navigation is guiding, which ends the iPhone's route. Cancel it there."
         if (dim === 0) return "Experimental. The map can freeze CarPlay or restart Sensus. Test only while parked."
-        if (dim === 1) return "Show the car's own map on the driver display, but start no route in it. Then connect the iPhone."
+        if (dim === 1 && lastMap) return lastMap + "."
+        if (dim === 1) return "Select Show Map in Sensus, then connect the iPhone. Start navigation on the phone."
         if (dim === 3) return "Asking the iPhone for its map."
         if (dim === 4) return "This iPhone sends no map."
-        if (dim === 5) return "The map is there."
+        if (dim === 5) return mapResult === 5 ? "Map drawn. Check the driver display." : "Map received. Waiting for the driver display."
         return "Unplug the iPhone and connect it again."
     }
 
@@ -170,13 +183,13 @@ Item {
             Row {
                 spacing: 12
                 Repeater {
-                    model: ["Off", "On"]
+                    model: ["Off", "On · 60 fps", "On · 30 fps"]
                     Key {
                         objectName: "dim" + index
-                        width: (dimPart.width - 12) / 2; height: 84; size: 28
-                        on: index === (plane.dim > 0 || plane.dim < -3 ? 1 : 0)
+                        width: (dimPart.width - 24) / 3; height: 84; size: 25
+                        on: index === (!plane.mapOn ? 0 : plane.dimRate === 30 ? 2 : 1)
                         label: modelData
-                        onTapped: if (index) plane.dimBest(); else plane.command(4, 0)
+                        onTapped: plane.mapMode(index === 1 ? 60 : index === 2 ? 30 : 0)
                     }
                 }
             }
@@ -189,7 +202,7 @@ Item {
             x: 36; width: parent.width - 72; height: 72; size: 28
             anchors.bottom: parent.bottom; anchors.bottomMargin: 24
             on: false
-            label: "Map and diagnostics"
+            label: "Driver map · " + (plane.mapOn ? plane.dimRate + " fps" : "Off") + "    /    Diagnostics"
             onTapped: plane.toFull()
         }
 

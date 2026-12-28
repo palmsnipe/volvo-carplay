@@ -9,6 +9,15 @@ SensusAuto 0.1.0-beta and SensusMirror 0.2.2-beta (https://github.com/aaayd/SPAp
 
 The addresses for the DiPO.exe with the checksum 0F5D5C05 were found by zengchao0215 (https://github.com/Lystic317/lysviewv2.0/pull/2).
 
+For an IHU 3.0:
+The unit's filters and its video plane (core/graph30.c, core/graph30.h, tests/graph30_test.c, tests/test_graph30.py, tests/host30) are by Salru13 and KxP, for
+Android Auto+ (https://github.com/aaayd/SensusAndroidAutoPlus), changed for CarPlay. The division for its processor (ihu/divide.s) is by aaayd, from
+there too. Android Auto+ is under the GNU General Public License version 3; aaayd, whose project it is, has permitted the use of these files here under
+version 2.
+The addresses for the DiPO.exe with the checksum D9E75D0D, and how the phone is allowed to take the screen there, were found by kaamo5
+(https://github.com/kaamo5/lysviewv2.0).
+That a stream 748 wide needs a decoder that is told 960 was found by sls13n (OpenIHU, MIT).
+
 This program is free software: GNU General Public License version 2, see GPL-2.0.txt. It comes without any warranty.
 Its source code goes with every copy, or is offered where the copy came from.
 

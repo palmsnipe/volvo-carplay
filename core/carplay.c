@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.3.0 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.0 on 2026-12-28. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -544,23 +544,11 @@ static int open_ring(void)
   return 1;
 }
 
-/* The phone sends each unit with its length in front, 4 bytes, the highest first. The decoder wants start codes, which are as long. */
-void set_start_codes(u8 *p, u32 n)
-{
-  static const u8 code[4] = { 0, 0, 0, 1 };
-  u32 i, k;
-#define UNIT_BYTES (k = (u32)p[i] << 24 | p[i + 1] << 16 | p[i + 2] << 8 | p[i + 3])
-  for (i = 0; n - i > 4 && UNIT_BYTES && k <= n - i - 4; i += 4 + k) ;
-  if (i != n) return;                                  /* those are no lengths */
-  for (i = 0; i < n; i += 4 + k) { UNIT_BYTES; memcpy(p + i, code, 4); }
-}
-
 static void show_picture(u32 n, u32 now)
 {
   static int odd;
   h264_info i;
-  set_start_codes(picture, n);
-  h264_look(&i, picture, n);
+  h264_take(&i, picture, n);
   if (!i.starts || i.bad) { if (odd++ < 5) { char h[80]; LOGE("[ring] %u bytes that are no H.264: %s", n, hex_text(h, sizeof h, picture, n, 16)); } return; }
   count.pictures++; bench_input(); count.bytes += n; came = now;
   if (n > count.most) count.most = n;
@@ -825,7 +813,7 @@ static DWORD worker(void *unused)
     if (trying && (ending || (int)(now - trying) > SETTLE_MS)) { trying = 0; no_mark(L"full-try"); }
     if (ending) {                                      /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
       if (ready && carplay_size && look()) { if (is.told) set_told(0); set_settings(0); log_sync(); }
-      map_trying(0); map_asking(0);                    /* an orderly end: the unit did not go down */
+      map_end();                    /* an orderly end: the unit did not go down */
       ending = 2;
       if (phase >= WAITING) end_live(LIVE_NO);
       return 0;
@@ -867,8 +855,12 @@ static DWORD worker(void *unused)
       is.status = observed;
     }
     map_beat(now, (int)is.session);
-    static int opened;
-    if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
+    // The first connection can precede the shared video queue (alew3 #5).
+    static u32 opened_at, attempts;
+    if (carplay_link != LINK_PHONE) attempts = 0;
+    else if (!ring && attempts < 5 && (!attempts || now - opened_at >= 1000)) {
+      attempts++; opened_at = now; open_ring();
+    }
     if (phase < WAITING) {
       recovering = retried = 0;
       if (!go) { if (phase) turn_to(IDLE); if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
@@ -1038,7 +1030,7 @@ static DWORD fingers(void *unused)
     if (!named++) log_sync();
     /* shortcut: of a touch during which the 16 bits begin anew, what came after that and before this call is left out; matters once in thousands */
     int e = name_finger(1, &t[from].finger, t[from].time);
-    LOGD("[touch] finger %u from %u at %u,%u: %d; %d kept%s", t[from].finger, t[from].time, t[from].x, t[from].y, e, n, swipe ? "; a swipe that the page was not told of" : "");
+    LOGD("[touch] delivered %d, %d kept%s", e, n, swipe ? ", swipe" : "");
   }
   return 0;
 }

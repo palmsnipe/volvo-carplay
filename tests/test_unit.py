@@ -26,6 +26,7 @@ STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "came
                 "camerahomeafter", "camerahometap"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
 STORIES.extend(("usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
+STORIES.extend(("copying", "copydirect", "longline", "mapreport", "maphidden", "maphandles", "mapkill", "mapleft", "mapend", "ringlater"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -240,6 +241,14 @@ class Decoder:
     use, open_ = "", 0
 
 
+class Copy:
+    """of a picture out of the decoder's memory, row by row"""
+    hold, rows, given_back, late = 0, 0, {}, 0
+    def row(at):
+        c = Copy; c.rows += 1; c.late += any(a <= at < a + n and a not in sizes for a, n in c.given_back.items())
+        if c.hold and c.rows % 500 == 100: ms, c.hold = c.hold, 0; pause("Sleep", now + ms)      # as if a more urgent thread had come in between
+
+
 def arg(i): return uc.reg_read(R[i]) if i < 4 else u32(uc.reg_read(UC_ARM_REG_SP) + 4 * (i - 4))
 
 
@@ -289,7 +298,9 @@ def on_call(_uc, at, _size, _):
     if n == "GetTickCount": r = int(now)
     elif n == "LocalAlloc": r = alloc(arg(1))
     elif n == "LocalFree": spare.setdefault(sizes.pop(arg(0)), []).append(arg(0))
-    elif n == "memcpy": uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2)))); return
+    elif n == "memcpy":
+        uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2))))
+        return Copy.row(arg(1)) if STORY in ("copying", "copydirect") and arg(2) == 748 and not in_call else None
     elif n == "Sleep": return pause("Sleep", now + max(1, arg(0)))
     elif n == "CreateEventW": r = handle("event " + (wstr(arg(3)) if arg(3) else "")); events[r] = bool(arg(2))
     elif n == "CreateMutexW": r = handle("mutex " + (wstr(arg(2)) if arg(2) else "")); last_error = 183 if arg(2) and wstr(arg(2)) in owned else 0
@@ -426,7 +437,7 @@ def on_call(_uc, at, _size, _):
     elif n == "omx.allocate":
         b = alloc(0x4C); w32(b, 0x4C, 0, alloc(arg(4)), arg(4)); w32(arg(1), b); dec.buffers[arg(2)].append(b)
         if sum(len(x) for x in dec.buffers.values()) == dec.ports[0][4] + dec.ports[1][4]: omx_state(dec, 2)
-    elif n == "omx.free": assert dec.state == 1; b = arg(2); assert u32(b + 8) not in Share.images.values(), "a buffer goes while the graphics have it"; dec.buffers[arg(1)].remove(b); [spare.setdefault(sizes.pop(x), []).append(x) for x in (u32(b + 8), b)]
+    elif n == "omx.free": assert dec.state == 1; b = arg(2); assert u32(b + 8) not in Share.images.values(), "a buffer goes while the graphics have it"; dec.buffers[arg(1)].remove(b); Copy.given_back[u32(b + 8)] = sizes[u32(b + 8)]; [spare.setdefault(sizes.pop(x), []).append(x) for x in (u32(b + 8), b)]
     elif n == "omx.fill":
         assert arg(1) not in dec.free_out; dec.free_out.append(arg(1))
         if u32(arg(1) + 8) in Share.seen[-2:]: Share.failed.append(u32(arg(1) + 8))
@@ -975,12 +986,12 @@ def check(what, ok, detail=""):
     if not ok: fails.append(what)
 
 
-def start(before=lambda: None):
+def start(before=lambda: None, more=""):
     global gui, layout
     os.makedirs(real("\\HDD7\\Qt"));
     for old in ("SD2#APL#DiPO.exe", "programs.txt", "copy-0001.log"): put(HOME + "data\\out\\" + old, b"old")
     layout = (8, 320, 748, 576, 8, 499, 3)
-    cmd = alloc(256); wput(cmd, '0x00000004 %s "" "" 0:3:1:0:0x0a:2' % APP_ID)
+    cmd = alloc(256 + 2 * len(more)); wput(cmd, '0x00000004 %s "" "" 0:3:1:0:0x0a:2' % APP_ID + more)
     Car.begin(); before()
     gui = Thread(base + entry, (1, 0, cmd), "first thread")
     check(EXE + " starts", run(gui) == "exec")
@@ -1666,6 +1677,104 @@ def look_at(n):
     return max(abs(a - b) for a, b in zip(is_, want))
 
 
+# Adapted from alew3 CarPlay Core regression scenarios (GPL-2.0).
+def exits():
+    """as end_it(), but the program's other threads are gone with it, as on the unit. Gives how long it took"""
+    global came, updates
+    timers.clear(); threads.append(gui); gui.wake, gui.then, then = now, lambda: 0, now
+    while gui in threads and now - then < 20000: advance(1)
+    took = now - then
+    for x in (threads, pending, born, held): x.clear()
+    came = updates = 0; advance(1000); return took
+
+
+def led_aside():
+    """an earlier start was ended by force with the map on show: the driver display still has its last picture"""
+    at, room = Dim.PIECE + 0x800000, 640 * 480 * 4
+    put(HOME + "data\\dim-30"); Dim.begin(); w32(Dim.DU + 0x220, at, at); w32(at + 2 * room, 0x4E4F5445, *Dim.CAR, Dim.CAR[0] ^ Dim.CAR[1])
+
+
+def display_threads(): return the_log().count("[thread] driver display: ")
+
+
+def mapreport():
+    Dim.begin(); start(); place(4); advance(300); Dim.server(); advance(500)
+    if STORY == "maphidden": w32(Dim.DU + 0x11024, 0)
+    press(4, 30); advance(700); press(7, 1); advance(500)
+    Dim.connect(); Car.connect(); advance(1200); live(); advance(3500)
+    if STORY == "maphidden":
+        check("a hidden map remains hidden", u32(Dim.DU + 0x11024) == 0 and not Dim.led, Dim.led[:4])
+    result = 5 if STORY == "mapreport" else 7
+    check("stream and actual display output distinguished", props["dim"] == 5 and props["mapResult"] == result, props)
+    Dim.alive = False; Car.unplug(); advance(1600)
+    check("last result readable after removing phone", props["mapResult"] == result and props["dimRate"] == 30, props)
+    import csv
+    with open(real(HOME + "data\\out\\stats-0001.csv")) as f:
+        rows = list(csv.DictReader(f))
+    draws = sum(int(r["cluster_draws"]) for r in rows)
+    check("driver map counts in CSV", sum(int(r["map_decoded"]) for r in rows) > 0 and
+          ((draws > 0) == (result == 5)) and "[dim] phone 1" in the_log(), (draws, rows[-1]))
+
+
+maphidden = mapreport
+
+
+def copying():
+    connected(); live(); advance(2500); Copy.hold, then = 40, now
+    while Copy.hold and now - then < 1000: advance(1)
+    check("a picture is just being copied", not Copy.hold); press(2, 0); advance(1500)
+    check("the stream is stopped meanwhile: nothing is read from memory that the decoder has got back", Decoder.freed == 1 and not Copy.late, (Decoder.freed, Copy.late))
+
+
+def copydirect():
+    """the same, while the graphics read the decoder's own buffers"""
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000)
+    check("the pictures come straight from the decoder", drawn["shared"] and Share.seen[-1] < Share.AT); Copy.hold = 40; press(2, 0); advance(2500)
+    check("the stream is stopped: nothing is read from memory that the decoder has got back", Decoder.freed == 1 and not Copy.late, (Decoder.freed, Copy.late))
+
+
+def longline():
+    """a line of the log that has no room for the number at its end"""
+    start(more=" " + "x" * 1500); check("it is cut off there, and the program goes on", "arguments: 0x00000004" in the_log() and "x" * 900 in the_log(), the_log()[:300])
+
+
+def maphandles():
+    """each time that the map comes, the driver display gets a thread"""
+    def handles(): return sum(f == "thread" for f in files.values())
+    map_on(60); advance(1200); live(); check("the map is there", until(lambda: props["dim"] == 5, 3000), props); advance(500); n = handles()
+    for _ in range(5): press(4, 0); advance(500); press(4, 60); until(lambda: props["dim"] == 5, 3000); advance(500)
+    check("turned off and on five times: it is there again, and no handle of such a thread stays open", props["dim"] == 5 and display_threads() == 6 and handles() <= n, (props, display_threads(), handles() - n))
+
+
+def mapkill():
+    led_aside(); start(); place(4); advance(3000)
+    check("the next start gives the driver display back at once, before any iPhone has come", (u32(Dim.DU + 0x220), u32(Dim.DU + 0x224)) == Dim.CAR, hex(Dim.shown()))
+
+
+def mapleft():
+    """the same, but the car hides the layer at first, and shows it again only as the display's own thread is at work for the new map"""
+    led_aside(); w32(Dim.DU + 0x11024, 0); start(); place(4); Dim.server(); advance(1500)
+    check("it is tried again quietly", the_log().count("libomxr_core.dll") <= 1, the_log().count("libomxr_core.dll"))
+    Dim.connect(); Car.connect(); advance(1200); live()
+    n = the_log().count("[screen] output 0:"); until(lambda: the_log().count("[screen] output 0:") > n, 15000); w32(Dim.DU + 0x11024, 0x20); advance(2500)
+    check("given back once, and then the new map is on show", the_log().count("given back to") == 1 and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (the_log().count("given back to"), hex(Dim.shown())))
+    check("what is led aside now is not taken for what the earlier start has left", "has set the layer up again" not in the_log())
+
+
+def mapend():
+    map_on(30); advance(1200); live(); check("the map is there", until(lambda: props["dim"] == 5, 3000), props); advance(1000); took = exits()
+    marks = [f for f in os.listdir(real(HOME + "data")) if f.startswith(("map-try", "soft-try", "key-try"))]
+    check("closed soon after the map came: no mark says that something went down", not marks, marks)
+    check("the driver display is as it was", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before and Dim.pieces == 0, hex(Dim.shown()))
+    check("and it does not take long", took < 1500, took)
+
+
+def ringlater():
+    ring = Car.shared.pop("DIPOQUEUEMEM"); connected(); Car.shared["DIPOQUEUEMEM"] = ring; advance(3000)
+    Car.mem[Car.ASK_NOT] = 0; Car.menu(3); advance(3000)
+    check("the ring was made only after the iPhone had come: the unit's player gets none of the large pictures either", len(Car.sent) > 50 and Car.played == 0 and Car.player == "waits", (len(Car.sent), Car.played, Car.player))
+
+
 def map_on(rate, way=0, paired=1, **more):
     Dim.begin(); start(); place(4); advance(300); Dim.server(); advance(500)
     check("off: nothing of the unit is touched for a map", not Dim.led and u32(Dim.SERVER + 0x1C) == Dim.LIB + 0x74540 and Dim.room_at == Dim.ROOM and now_is("dim", "dimRate") == (0, 0), props)
@@ -1934,6 +2043,9 @@ globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
+if STORY == "ringlater":
+    check("only the initial queue lookup missed", len(errors) == 1 and "there is no shared memory DIPOQUEUEMEM" in errors[0], errors)
+    errors = []
 if VERBOSE: print(the_log())
 check("no errors in the log but those expected", STORY in ("mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)
