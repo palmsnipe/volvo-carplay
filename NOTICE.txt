@@ -23,3 +23,13 @@ Sources and further credits at https://github.com/palmsnipe/volvo-carplay
 Touch, video record handling and resource cleanup adapted from meatmetal's
 Lysview build workflow. Work counters from nis057489's CarPlay Core.
 Copyright (C) 2026 nis057489. Copyright (C) 2026 palmsnipe for Northline changes.
+
+Northline 0.2.0, 2026-12-27. Changes by palmsnipe.
+CarPlay Core 460f10a by nis057489 supplies the display, map, decoders and
+runtime integration. The Northline lifecycle, USB writer, shell and tests
+adapt CarPlay Core, CarPlay Full 0.4.0 (00af143) and Shrimpwoo's camera
+recovery work (b22b24a, 61ef8f9, daec832). Original authors retain copyright.
+The DIM support originates in Lysview 2.0 by Zephyre195. FFmpeg 7.1.6
+sources, license and credits are in vendor/carplay-core/third_party/ffmpeg.
+The linked Core revision and source are in the Git submodule. Clone with
+--recurse-submodules. See carplay-core.txt in the built package.

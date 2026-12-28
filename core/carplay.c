@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline on 2026-12-27. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.2.0 on 2026-12-27. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -11,27 +11,34 @@
  * Everything is in memory: when the unit restarts, it is as it was. No file or setting of the unit is changed.
  *
  * All places and names below were read out of the programs of an IHU 3.2. Before anything is written, the code of the running DiPO.exe
- * is compared with those by a checksum; with any other, this does nothing. */
+ * is compared with those by a checksum; with one that is not in BUILDS, this does nothing. */
 #include "internal.h"
 #include "h264.h"
 
-volatile int carplay_link, carplay_size, carplay_live, carplay_x, carplay_y, carplay_w, carplay_h;
+volatile int carplay_route, carplay_link, carplay_size, carplay_live, carplay_x, carplay_y, carplay_w, carplay_h;
 static volatile int wanted, full, new_size, presses, ending;      /* from the page. ending 1: the app is being closed, 2: all is put back */
 
 /* ---- DiPO.exe's memory. It is always loaded at 0x10000 ---- */
 enum { CODE = 0x1E000, CODE_BYTES = 0x1A000 };         /* the functions that were read */
-#define CODE_SUM 0x4971FD1Fu
-enum {
-  STATUS = 0xC2ADC,                                    /* what the menu last said is on the screen, see SAID_ */
-  CLIENT = 0xD038C,                                    /* -> +0x3C -> the settings, +0x60: width, height, both in mm, features, pictures a second.
+typedef struct {
+  u32 sum;                                             /* of the code */
+  u32 status;                                          /* what the menu last said is on the screen, see SAID_ */
+  u32 client;                                          /* -> +0x3C -> the settings, +0x60: width, height, both in mm, features, pictures a second.
                                                         * -> +0x2C -> what each iPhone is told, +0x10: pictures a second, ?, width, height, both in mm */
-  SESSION = 0xD0390,                                   /* 3, 4: an iPhone is connected with CarPlay */
-  ASK_KIND = 0xD0398,                                  /* what to open on the phone; 0: what was open last */
-  SCREEN = 0xD03A8,                                    /* -> +0x1C: whose the screen is, see OWNER_ */
-  INPUT = 0xD03AC,                                     /* -> +8: the touch thread; +0xC: x, y, w, h of the picture; +0x38: touches are wanted */
-  ASK = 0xD03B9, ASK_NOT = 0xD03BC, STREAM = 0xD03ED   /* bytes: ask the phone for its screen; but do not; a picture stream runs */
+  u32 session;                                         /* 3, 4: an iPhone is connected with CarPlay */
+  u32 ask_kind;                                        /* what to open on the phone; 0: what was open last */
+  u32 screen;                                          /* -> +0x1C: whose the screen is, see OWNER_ */
+  u32 input;                                           /* -> +8: the touch thread; +0xC: x, y, w, h of the picture; +0x38: touches are wanted */
+  u32 ask, ask_not, stream;                            /* bytes: ask the phone for its screen; but do not; a picture stream runs */
+  u32 ui;                                              /* where it has the address of DipoClient.dll's dipo_command_request_ui, for map.c. 0: not known, then there is no map for the driver display */
+} places;
+enum { PLACES = 9 };                                   /* from status to stream: looked for in its code */
+static const places BUILDS[] = {
+  { 0x4971FD1F, 0xC2ADC, 0xD038C, 0xD0390, 0xD0398, 0xD03A8, 0xD03AC, 0xD03B9, 0xD03BC, 0xD03ED, 0xBF124 },
+  { 0x0F5D5C05, 0xC2ACC, 0xD037C, 0xD0380, 0xD0388, 0xD0398, 0xD039C, 0xD03A9, 0xD03AC, 0xD03DD, 0 },      /* found by zengchao0215 (Lysview, pull request 2) */
 };
-enum { SAID_CAMERA, SAID_CALL, SAID_MEDIA, SAID_CARPLAY, SAID_OFF, SAID_POPUP, SAID_OTHER };
+static const places *build = BUILDS;                   /* the one that runs, from known() on */
+enum { SAID_CAMERA, SAID_CALL, SAID_MEDIA, SAID_CARPLAY, SAID_OFF, SAID_POPUP, SAID_OTHER, SAID_UNKNOWN };
 enum { OWNER_CAR = 0, OWNER_PHONE = 3 };               /* 1, 2: lent to the car; 4: the phone's for a while */
 
 static HANDLE dipo;
@@ -53,6 +60,10 @@ static int poke(u32 at, const void *from, u32 n)
   return 0;
 }
 static int poke_word(u32 at, u32 v) { return poke(at, &v, 4); }
+int dipo_peek(u32 at, void *to, u32 n) { return peek(at, to, n); }
+int dipo_poke(u32 at, const void *from, u32 n) { return poke(at, from, n); }
+HANDLE dipo_process(void) { return dipo; }
+u32 dipo_ui;
 
 typedef struct { DWORD size, usage, id, heap, module, threads, parent; LONG priority; DWORD flags; wchar_t exe[260]; DWORD base, key; } process_entry;
 
@@ -118,17 +129,29 @@ static int alone(void)
   return 1;
 }
 
+/* Which build runs, by the checksum of its code. That does not say whether our places are right for it. But its code has the address of each of
+ * them, as whole words, wherever it uses one (4 to 19 times each in 4971FD1F). So a build of which one is not there is left alone too. */
 static int known(void)
 {
   static u32 part[1024];
-  u32 sum = 0x811C9DC5u;
-  for (u32 at = CODE; at < CODE + CODE_BYTES; at += sizeof part) {
-    if (!peek(at, part, sizeof part)) { LOGE("[car] DiPO.exe cannot be read at %x, error %u", at, GetLastError()); return LINK_CLOSED; }
-    for (int i = 0; i < 1024; i++) sum = (sum ^ part[i]) * 0x01000193u;
+  u32 sum = 0x811C9DC5u, seen[PLACES] = { 0 };
+  const places *b = BUILDS, *end = BUILDS + sizeof BUILDS / sizeof *BUILDS;
+  for (int again = 0; again < 2; again++) {
+    for (u32 at = CODE; at < CODE + CODE_BYTES; at += sizeof part) {
+      if (!peek(at, part, sizeof part)) { LOGE("[car] DiPO.exe cannot be read at %x, error %u", at, GetLastError()); return LINK_CLOSED; }
+      for (int i = 0; i < 1024; i++) {
+        if (!again) sum = (sum ^ part[i]) * 0x01000193u;
+        else for (int k = 0; k < PLACES; k++) seen[k] += part[i] == (&b->status)[k];
+      }
+    }
+    if (again) break;
+    while (b < end && b->sum != sum) b++;
+    if (b == end) { LOGE("[car] this DiPO.exe is another one: %x. Nothing is changed", sum); return LINK_OTHER; }
   }
-  if (sum == CODE_SUM) return LINK_READY;
-  LOGE("[car] this DiPO.exe is another one: %x. Nothing is changed", sum);
-  return LINK_OTHER;
+  LOG("[car] this DiPO.exe is %x; its code has our places %u %u %u %u %u %u %u %u %u times", sum, seen[0], seen[1], seen[2], seen[3], seen[4], seen[5], seen[6], seen[7], seen[8]);
+  for (int k = 0; k < PLACES; k++) if (!seen[k]) { LOGE("[car] it does not use %x. Nothing is changed", (&b->status)[k]); return LINK_OTHER; }
+  build = b; dipo_ui = b->ui;
+  return LINK_READY;
 }
 
 /* ---- the call that the menu makes. The menu's programs call each other through shared memory: a number of the function and its
@@ -265,20 +288,33 @@ enum { ALL, FIRST, NONE };                             /* what it gets of the st
 static volatile int player_gets;
 static const volatile u32 *guarded;                    /* once the guard runs: how much is in the ring */
 
+/* SysUI's Home transition and the phone stream run on separate clocks.
+ * Use the same confirmed menu sample for the page's own full-screen requests
+ * and the automatic camera return, including when playback is paused. */
+enum { CAM_IDLE, CAM_INTERRUPTED, CAM_WAIT_VIDEO, CAM_READY };
+enum { HOME_SETTLE_MS = 400 };
+static int camera_phase, view_menu = SAID_UNKNOWN;
+static void cancel_camera(void) { __atomic_store_n(&camera_phase, CAM_IDLE, __ATOMIC_RELEASE); }
+
 static int look(void)                                  /* 0: DiPO.exe is not there any more */
 {
   static u32 told[4] = { 99, 99, 99, 99 };
   u32 client;
   u8 stream = 0;
-  if (!peek(CLIENT, &client, 4)) return 0;
+  if (!peek(build->client, &client, 4)) return 0;
   is.settings = client ? word(client + 0x3C) : 0; is.told = client ? word(client + 0x2C) : 0;
   if (is.settings) is.settings += 0x60;
-  is.screen = word(SCREEN); is.input = word(INPUT);
-  is.session = word(SESSION); is.status = word(STATUS); is.owner = is.screen ? word(is.screen + 0x1C) : 0;
-  peek(STREAM, &stream, 1); is.stream = stream;
+  is.screen = word(build->screen); is.input = word(build->input);
+  is.session = word(build->session); if (!peek(build->status, &is.status, sizeof is.status)) is.status = SAID_UNKNOWN;
+  is.owner = is.screen ? word(is.screen + 0x1C) : 0;
+  peek(build->stream, &stream, 1); is.stream = stream;
+  u32 turns = word(build->input + 4), route = turns ? word(turns + 8) : 0;      /* DiPOAppAppState: who guides. A route in the car's own navigation ends the iPhone's, and the other way round */
+  if (route <= 2 && (int)route != carplay_route) LOG("[car] a route is guided by %s", !route ? "nobody" : route == 1 ? "the iPhone" : "the car's own navigation, which ends one of the iPhone's");
+  if (route <= 2) carplay_route = (int)route;
   if (guarded && !is.stream && (player_gets == ALL || !*guarded)) player_gets = FIRST;
   if (told[0] != is.session || told[1] != is.status || told[2] != is.owner || told[3] != is.stream)
     LOG("[car] iPhone %u, on the screen %u, owner %u, stream %u", told[0] = is.session, told[1] = is.status, told[2] = is.owner, told[3] = is.stream);
+  __atomic_store_n(&view_menu, is.status, __ATOMIC_RELEASE);
   int phone = is.session == 3 || is.session == 4;
   static int refused;                                  /* then the page says that it is out of reach */
   int size = refused ? 0 : sizes();
@@ -311,7 +347,7 @@ static u32 said;                                       /* what the menu itself s
 static int wait_status(u32 v)                          /* a call is only noted down; its one thread for all of this comes to it later */
 {
   u32 t = GetTickCount();
-  for (; GetTickCount() - t < 3000; Sleep(5)) if (word(STATUS) == v) { LOG("[car] %u taken in after %u ms", v, GetTickCount() - t); return 1; }
+  for (; GetTickCount() - t < 3000; Sleep(5)) if (word(build->status) == v) { LOG("[car] %u taken in after %u ms", v, GetTickCount() - t); return 1; }
   LOGE("[car] %u is not taken in", v);
   return 0;
 }
@@ -325,10 +361,10 @@ static int take(void)
   LOG("[car] asking the phone for its screen; the menu said %u", said);
   log_sync();
   if (!is.screen || !poke_word(is.screen + 0x1C, OWNER_PHONE)) return 0;
-  if (!poke_word(ASK_KIND, 0) || !poke(ASK_NOT, &no, 1) || !poke(ASK, &yes, 1) || !say(SAID_CARPLAY)) { poke(ASK, &no, 1); poke_word(is.screen + 0x1C, is.owner); return 0; }
+  if (!poke_word(build->ask_kind, 0) || !poke(build->ask_not, &no, 1) || !poke(build->ask, &yes, 1) || !say(SAID_CARPLAY)) { poke(build->ask, &no, 1); poke_word(is.screen + 0x1C, is.owner); return 0; }
   taken = 1;
   if (!wait_status(SAID_CARPLAY)) return 0;
-  poke_word(STATUS, said);
+  poke_word(build->status, said);
   is.status = said;
   return 1;
 }
@@ -337,12 +373,13 @@ static void give_back(void)
 {
   if (!taken) return;
   taken = 0;
-  is.status = word(STATUS); is.owner = word(is.screen + 0x1C);
+  if (!peek(build->status, &is.status, sizeof is.status)) is.status = SAID_UNKNOWN;
+  is.owner = word(is.screen + 0x1C);
   LOG("[car] giving the screen back; the menu said %u, owner %u", is.status, is.owner);
   if (is.status != said) return;                       /* the menu has done it */
-  poke(ASK, &no, 1);                                   /* if it has not asked yet, it must not: the phone's answer would bring up the unit's own CarPlay */
-  if (is.owner >= OWNER_PHONE && poke_word(STATUS, SAID_CARPLAY)) {
-    if (say(SAID_OTHER) && wait_status(SAID_OTHER)) poke_word(STATUS, said);
+  poke(build->ask, &no, 1);                                   /* if it has not asked yet, it must not: the phone's answer would bring up the unit's own CarPlay */
+  if (is.owner >= OWNER_PHONE && poke_word(build->status, SAID_CARPLAY)) {
+    if (say(SAID_OTHER) && wait_status(SAID_OTHER)) poke_word(build->status, said);
   }
 }
 
@@ -353,10 +390,12 @@ typedef struct { u32 magic, put, got, used, readers, stop; u8 data[RING]; } ring
 static volatile ring_map *ring;
 static HANDLE ring_lock, ring_event;
 static u8 *picture;
-static u32 at, seen, was_behind;                       /* current read offset, producer snapshot and prior backlog */
+static u32 at, seen, was_behind;                       /* where we are; `put` a round ago: what is before it has surely arrived in memory */
 static u32 first_seen, got_before, got_moved;
 static int begun, need_key, lost;
 static struct { u32 pictures, bytes, keys, most, freed; } count;
+static u32 keys_all;
+u32 carplay_keys(void) { return keys_all; }
 static u32 came;                                       /* when the last picture did */
 static h264_sps stream_is;
 
@@ -436,12 +475,6 @@ void set_start_codes(u8 *p, u32 n)
   for (i = 0; i < n; i += 4 + k) { UNIT_BYTES; memcpy(p + i, code, 4); }
 }
 
-/* count.pictures includes settings and resets on a disconnect. Leave all
- * stream lifecycle code alone and count valid picture records separately. */
-static u32 inputs, queue_stalls;
-unsigned carplay_inputs(void) { return __atomic_load_n(&inputs, __ATOMIC_RELAXED); }
-unsigned carplay_queue_stalls(void) { return __atomic_load_n(&queue_stalls, __ATOMIC_RELAXED); }
-
 static void show_picture(u32 n, u32 now)
 {
   static int odd;
@@ -449,7 +482,6 @@ static void show_picture(u32 n, u32 now)
   set_start_codes(picture, n);
   h264_look(&i, picture, n);
   if (!i.starts || i.bad) { if (odd++ < 5) { char h[80]; LOGE("[ring] %u bytes that are no H.264: %s", n, hex_text(h, sizeof h, picture, n, 16)); } return; }
-  if (i.body != ~0u) __atomic_add_fetch(&inputs, 1u, __ATOMIC_RELAXED);
   count.pictures++; count.bytes += n; came = now;
   if (n > count.most) count.most = n;
   if (i.sps) {
@@ -465,7 +497,7 @@ static void show_picture(u32 n, u32 now)
     }
     need_key = 0;
   }
-  if (i.types & 1 << 5) count.keys++;
+  if (i.types & 1 << 5) { count.keys++; keys_all++; }
   if (need_key) return;                                /* nothing to begin with yet */
   video_push(picture, n, now, i.body == ~0u);          /* settings alone go in front of the next picture */
 }
@@ -507,8 +539,6 @@ static void read_ring(u32 now)
     at = next;
     if (n != 8 && taken) show_picture(n, now);
   }
-  if (room <= 1 && (end - at + RING) % RING > 4)
-    __atomic_add_fetch(&queue_stalls, 1u, __ATOMIC_RELAXED);
   was_behind = (ring->put - at + RING) % RING;
   if (ring->used > RING / 2 && now - got_moved > 1000 && was_behind < RING / 4 && !WaitForSingleObject(ring_lock, 20)) {
     ring->got = ring->put; ring->used = 0;             /* the unit's player does not read: the writer would wait for it, half a second for each picture */
@@ -531,28 +561,129 @@ static u32 free_memory(void)                           /* in MB, of the whole un
 /* ---- the full size is set as soon as the unit has started the app, as the iPhone connects at about the same time. data\\full-try is there for
  * the first minute of that: if a start finds it, the last one ended badly, and this one leaves the size alone. ---- */
 enum { SETTLE_MS = 60000 };
-static volatile int retry_size;
 static u32 trying;                                     /* since when; 0: not */
-static const wchar_t *kept(const wchar_t *name) { static wchar_t w[2][300]; static int i; i ^= 1; wsprintfW(w[i], L"%s%s", core->data, name); return w[i]; }
-static int there(const wchar_t *name) { return GetFileAttributesW(kept(name)) != 0xFFFFFFFFu; }
+static const wchar_t *kept(wchar_t *w, const wchar_t *name) { wsprintfW(w, L"%s%s", core->data, name); return w; }      /* from several threads: the room is the caller's */
+static int there(const wchar_t *name) { wchar_t w[300]; return GetFileAttributesW(kept(w, name)) != 0xFFFFFFFFu; }
+static void no_mark(const wchar_t *name) { wchar_t w[300]; DeleteFileW(kept(w, name)); }
 static int leave_mark(const wchar_t *name)
 {
-  HANDLE h = CreateFileW(kept(name), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  wchar_t w[300];
+  HANDLE h = CreateFileW(kept(w, name), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   if (h == INVALID_HANDLE_VALUE) { LOGE("[car] %S cannot be written, error %u", name, GetLastError()); return 0; }
   CloseHandle(h);
   return 1;
 }
+int has_mark(const wchar_t *name) { return there(name); }
+void keep_mark(const wchar_t *name, int on) { if (on) leave_mark(name); else no_mark(name); }
+
+/* the map for the driver display: whether it was on, and whether the unit went down with it (map.c) */
+void map_mark(int rate) { keep_mark(L"dim-30", rate == 30); keep_mark(L"dim-60", rate == 60); }
+void map_trying(int on) { if (on) leave_mark(L"map-try"); else { no_mark(L"map-try"); no_mark(L"map-try-2"); } }
+void map_asking(int on) { static int is; if (is != on) keep_mark(L"key-try", is = on); }
+static void map_remembered(void)
+{
+  if (there(L"key-try")) { LOGE("[map] the last start ended while the iPhone was asked for a whole picture of the map: not asked any more"); no_mark(L"key-try"); leave_mark(L"key-bad"); }
+  int rate = there(L"dim-60") ? 60 : there(L"dim-30") ? 30 : 0;
+  dim_chip = there(L"map-chip");                       /* up to 0.3.0 the page had a choice, in dim-chip: not read any more */
+  if (there(L"soft-try")) { LOGE("[map] the last start ended while the processor's decoder began: the unit's own is used"); no_mark(L"soft-try"); dim_chip = 1; leave_mark(L"map-chip"); }
+  if (!rate) return;
+  if (there(L"map-try-2") && there(L"map-try")) { LOGE("[map] twice the unit went down while the iPhone connected: it is left off"); map_trying(0); map_mark(0); dim_state = DIM_GIVEN_UP; return; }
+  if (there(L"map-try")) { LOG("[map] the unit went down while the iPhone connected"); leave_mark(L"map-try-2"); no_mark(L"map-try"); }
+  LOG("[map] it was on, %d a second", rate);
+  map_was_on(rate);
+}
+
 static void first_size(void)
 {
-  if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); DeleteFileW(kept(L"full-try")); return; }
+  if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); no_mark(L"full-try"); return; }
   if (!leave_mark(L"full-try")) return;
   trying = GetTickCount() | 1;                         /* perhaps one ahead of the clock */
   new_size = 1;
 }
 
 /* ---- the thread that does all this ---- */
+/* Only the worker can confirm fresh video. The GUI consumes READY once,
+ * even if SysUI declines the request. */
+static int touches_paused;
+static u32 last_full, released_at, buffered_at_take, confirmed_at, resumed_at;
+static int was_full;
+
+int carplay_allow_full_request(void)
+{
+  int menu = __atomic_load_n(&view_menu, __ATOMIC_ACQUIRE);
+  if (menu == SAID_CAMERA) {
+    /* A brief 4 -> 2 -> 3 closes playback. The QML opening timer can
+     * then fire before the camera is gone. Remember that request only
+     * for the open tile and let the worker validate the resumed stream. */
+    if (full == PLACE_TILE && carplay_link == LINK_PHONE) {
+      int idle = CAM_IDLE;
+      __atomic_compare_exchange_n(&camera_phase, &idle, CAM_INTERRUPTED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
+    return 0;
+  }
+  if (menu == SAID_CALL || menu == SAID_POPUP || menu == SAID_OFF || (unsigned)menu >= SAID_UNKNOWN) return 0;
+  return __atomic_load_n(&camera_phase, __ATOMIC_ACQUIRE) == CAM_IDLE;
+}
+
+int carplay_camera_ready(void) { return __atomic_load_n(&camera_phase, __ATOMIC_ACQUIRE) == CAM_READY; }
+int carplay_camera_consume(void)
+{
+  /* On Home, the menu can leave camera mode and deliver a fresh frame
+   * while SysUI still reports the old full layout. Give its tile update
+   * one short settling interval, never the whole five-second video wait. */
+  if (full == PLACE_FULL && GetTickCount() - __atomic_load_n(&resumed_at, __ATOMIC_ACQUIRE) < HOME_SETTLE_MS)
+    return 0;
+  int ready = CAM_READY;
+  if (!__atomic_compare_exchange_n(&camera_phase, &ready, CAM_IDLE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+  /* Do not act on a stale sample if the menu worker has stopped polling. */
+  int menu = __atomic_load_n(&view_menu, __ATOMIC_ACQUIRE);
+  return (menu == SAID_MEDIA || menu == SAID_OTHER) &&
+         GetTickCount() - __atomic_load_n(&confirmed_at, __ATOMIC_ACQUIRE) <= 200;
+}
+
+static void observe_menu(u32 now)
+{
+  int phase = __atomic_load_n(&camera_phase, __ATOMIC_ACQUIRE);
+  int normal = is.status == SAID_MEDIA || is.status == SAID_OTHER;
+  int playing = taken && is.status == said && is.owner == OWNER_PHONE && is.stream &&
+                carplay_live == LIVE_YES && video_pictures != buffered_at_take;
+  if (is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_POPUP ||
+      is.status == SAID_OFF || is.status >= SAID_UNKNOWN)
+    __atomic_store_n(&touches_paused, 1, __ATOMIC_RELEASE);
+  else if (playing) __atomic_store_n(&touches_paused, 0, __ATOMIC_RELEASE);
+
+  int next = phase;
+  if (is.status == SAID_CAMERA) {
+    /* The tile notification can precede the menu sample. Allow a short
+     * ordering skew, never a previously established home-tile session. */
+    if (phase != CAM_IDLE || (was_full && now - last_full <= 250 && taken))
+      next = CAM_INTERRUPTED;
+    was_full = 0;
+  } else if (!normal || rival) {
+    was_full = 0;
+    next = CAM_IDLE;
+  } else {
+    if (phase == CAM_INTERRUPTED) { released_at = now; next = CAM_WAIT_VIDEO; }
+    if (next == CAM_WAIT_VIDEO && playing) {
+      __atomic_store_n(&resumed_at, now, __ATOMIC_RELEASE);
+      next = CAM_READY;
+    }
+    if ((next != CAM_IDLE && now - released_at > 5000) || (phase == CAM_READY && !playing))
+      next = CAM_IDLE;
+    if (full == PLACE_FULL && playing && carplay_w == FULL_W && carplay_h == FULL_H) {
+      last_full = now;
+      was_full = 1;
+    } else if (!playing || now - last_full > 250) was_full = 0;
+  }
+  if (next == CAM_READY) __atomic_store_n(&confirmed_at, now, __ATOMIC_RELEASE);
+  if (next != phase && __atomic_compare_exchange_n(&camera_phase, &phase, next, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+    LOG("[car] camera return %d -> %d, place %d", phase, next, full);
+}
+
 static void end_live(int how)
 {
+  was_full = 0;
+  cancel_camera();
   LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, video_pictures, screen_drawn);
   if (gate.hidden) LOG("[ring] the unit's player: %u pictures kept from it, %u times it was faster", gate.hidden, gate.slipped);
   gate.hidden = gate.slipped = 0;
@@ -574,9 +705,11 @@ static void speed(u32 now)
   if (room < least) least = room;
   if (t < 5000) return;
   LOG("[speed] a second: %u came, %u decoded, %u drawn; the decoder's queue had at least %d places free", (count.pictures - came_then) * 1000 / t, (video_pictures - decoded_then) * 1000 / t, (screen_drawn - drawn_then) * 1000 / t, least);
+  dim_watch((count.pictures - came_then) * 1000 / t, (video_pictures - decoded_then) * 1000 / t, (screen_drawn - drawn_then) * 1000 / t);
   from = now | 1; came_then = count.pictures; decoded_then = video_pictures; drawn_then = screen_drawn; least = room;
 }
 
+static int retry_size;
 static DWORD worker(void *unused)
 {
   u32 looked = 0, listed = 0, changed = 0, since = 0, tries = 0, decoded = 0, decoded_at = 0, given = 0, reported = 0;
@@ -591,11 +724,12 @@ static DWORD worker(void *unused)
       trying = now | 1;
       new_size = 1;
     }
-    if (trying && (ending || (int)(now - trying) > SETTLE_MS)) { trying = 0; DeleteFileW(kept(L"full-try")); }
+    if (trying && (ending || (int)(now - trying) > SETTLE_MS)) { trying = 0; no_mark(L"full-try"); }
     if (ending) {                                      /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
       if (ready && carplay_size && look()) { if (is.told) set_told(0); set_settings(0); log_sync(); }
-      if (state) end_live(LIVE_NO);
+      map_trying(0); map_asking(0);                    /* an orderly end: the unit did not go down */
       ending = 2;
+      if (state) end_live(LIVE_NO);
       return 0;
     }
     if (ready && now - listed > 2000) { listed = now; programs(); }
@@ -617,18 +751,36 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
+        cancel_camera();
+        __atomic_store_n(&view_menu, SAID_UNKNOWN, __ATOMIC_RELEASE);
+        map_gone();
         calls = 0; taken = 0; ready = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (state) { state = 0; end_live(LIVE_NO); }
         continue;
       }
     }
     if (!ready) continue;
+    if (looked == now) observe_menu(now);
+    map_beat(now, (int)is.session);
     static int opened;
     if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
     if (!state) {
       recovering = retried = 0;
       if (!go) { if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
-      if (carplay_link != LINK_PHONE) continue;
+      /* An iPhone that is still connecting (3) is not asked yet: its connection then takes the screen anew, and DiPO.exe has the menu switch to its
+       * own CarPlay page, which ends this app (seen once in a car). After 5 seconds it is asked all the same. The same in the first moment after it
+       * has connected (4): three of the eight times in cars that it was asked at once; from 0.2 seconds on never. */
+      static u32 connecting, connected;
+      static int before = -1;
+      if (is.session == 4 && before != 4) connected = before >= 0 ? now | 1 : 0;      /* there already when the app started: no wait */
+      before = (int)is.session;
+      if (carplay_link != LINK_PHONE) { connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
+      if (is.session != 4) {
+        if (!connecting) { connecting = now | 1; LOG("[car] the iPhone is still connecting: it is asked after that"); }
+        carplay_live = LIVE_ASKED;
+        if ((int)(now - connecting) < 5000) continue;
+      } else if (connected && (int)(now - connected) < 1000) { carplay_live = LIVE_ASKED; continue; }
+      connecting = 0;
       LOG("[car] CarPlay is to be shown; size %d", carplay_size);
       tries = 0; changed = now - 1000; taken = 0;
       carplay_live = LIVE_ASKED;
@@ -637,6 +789,7 @@ static DWORD worker(void *unused)
     }
     if (!go || carplay_link != LINK_PHONE) { LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone"); state = 0; end_live(LIVE_NO); continue; }
 
+    if (is.status >= SAID_UNKNOWN) { changed = now; continue; }
     /* Panel Drive's parking recovery, adapted for an active preview tile.
      * Do not show buffered frames or forward touches over a system surface. */
     if (is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_POPUP || is.status == SAID_OFF) {
@@ -656,7 +809,7 @@ static DWORD worker(void *unused)
     if (!taken && (is.status == SAID_MEDIA || is.status == SAID_OTHER ? now - changed > 500 : is.status == SAID_CARPLAY && full == PLACE_FULL && now - changed > 3000)) {
       if (tries++ >= 3 || !take()) { LOGE("[car] given up after %u tries", tries); int how = tries > 3 ? LIVE_NO_PICTURE : LIVE_NO_ANSWER; wanted = 0; state = 0; end_live(how); continue; }
       before_draw = screen_drawn;
-      since = decoded_at = GetTickCount(); decoded = video_pictures; need_key = 1; lost = 0; given = count.pictures;
+      since = decoded_at = GetTickCount(); decoded = buffered_at_take = video_pictures; need_key = 1; lost = 0; given = count.pictures;
       continue;
     }
     read_ring(now);
@@ -693,6 +846,7 @@ static DWORD worker(void *unused)
     const char *why = lost ? "a piece is missing" : decoded_at != since && !is.stream && is.owner == OWNER_PHONE ? "the stream has ended, though nobody else wants the screen" : decoded_at == since && now - since > 12000 ? "no picture came" : count.pictures - given > 20 && now - decoded_at > 3000 ? "pictures come, but none can be decoded" : 0;
     if (why) {
       LOGE("[car] once more: %s; the last picture came %u ms ago, %u MB free", why, now - came, free_memory());
+      if (count.pictures - given > 20 && now - decoded_at > 3000) video_sorted = 1;      /* perhaps it is that */
       give_back(); changed = now; carplay_w = 0; carplay_live = LIVE_ASKED;
     }
   }
@@ -736,6 +890,9 @@ static DWORD fingers(void *unused)
   for (;; Sleep(carplay_live == LIVE_YES ? 8 : 200)) {
     u32 k[4] = { 0 }, thread, now = GetTickCount();
     int n = 0, i, from = -1;
+    if (__atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE)) {
+      mode = PLACE_NONE; done = presses; waits = 0; continue;
+    }
     if (full != mode) { mode = full; done = presses; waits = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
     if (carplay_live == LIVE_YES && !tried++) name_finger = finger_call();
     if (carplay_live != LIVE_YES || !name_finger) { waits = 0; done = presses; continue; }
@@ -774,10 +931,25 @@ static DWORD fingers(void *unused)
   return 0;
 }
 
-void carplay_start(void) { first_size(); thread_start("carplay", worker, 0, 128 * 1024, 249); thread_start("fingers", fingers, 0, 0, 249); }
-/* The startup guard may have been consumed. A manual retry needs its own guard. */
+void carplay_start(void) { pieces_init(); map_remembered(); first_size(); thread_start("carplay", worker, 0, 128 * 1024, 249); thread_start("fingers", fingers, 0, 0, 249); }
 void carplay_resize(void) { __atomic_store_n(&retry_size, 1, __ATOMIC_RELAXED); }
-void carplay_show(int on) { if (on && carplay_live < 0) carplay_live = LIVE_NO; wanted = on; }
-void carplay_on(int place) { full = place; }
+void carplay_show(int on)
+{
+  if (!on) cancel_camera();
+  if (on && carplay_live < 0) carplay_live = LIVE_NO;
+  wanted = on;
+}
+void carplay_on(int place)
+{
+  /* A transient full layout under the camera does not complete Home. */
+  if (place == PLACE_NONE) cancel_camera();
+  full = place;
+}
 void carplay_press(void) { presses++; }
-void carplay_end(void) { ending = 1; for (int i = 0; i < 100 && ending != 2; i++) Sleep(20); }
+void carplay_end(void)
+{
+  display_show(0);                                     /* the driver display is the car's again */
+  ending = 1;
+  for (int i = 0; i < 100 && (ending != 2 || display_state > 0); i++) Sleep(20);
+  screen_end();
+}

@@ -1,0 +1,3 @@
+[submodule "vendor/carplay-core"]
+	path = vendor/carplay-core
+	url = https://github.com/nis057489/Sensus-CarPlay-Core.git

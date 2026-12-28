@@ -7,8 +7,14 @@ Copyright (C) 2026 Zephyre195
 Copyright (C) 2026 aaayd (https://github.com/aaayd): the window, log, H.264, video decoder and drawing code come from
 SensusAuto 0.1.0-beta and SensusMirror 0.2.2-beta (https://github.com/aaayd/SPAppstore-Repo, branch beta).
 
+The addresses for the DiPO.exe with the checksum 0F5D5C05 were found by zengchao0215 (https://github.com/Lystic317/lysviewv2.0/pull/2).
+
 This program is free software: GNU General Public License version 2, see GPL-2.0.txt. It comes without any warranty.
 Its source code goes with every copy, or is offered where the copy came from.
+
+The iPhone's map on the driver display comes from Lysview 2.0 (https://github.com/Zephyre195/lysviewv2.0) by Zephyre195, changed here. It is decoded
+with the H.264 decoder of FFmpeg 7.1.6 (https://ffmpeg.org), unmodified, by the FFmpeg developers: GNU Lesser General Public License 2.1 or later, see
+"ffmpeg-COPYING.LGPLv2.1". Its source is in third_party/ffmpeg.
 
 The small runtime and CE build tools are by X119 and OpenIHU contributors: see openihu.txt (MIT).
 Credit to sls13n for Sensus Qt interface research (MIT).

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Modified by palmsnipe for Northline on 2026-12-27. See NOTICE.txt and README.md.
 """Runs Northline.exe, the very file for the unit, in an ARM emulator. Or that of your app, if it has the example's shell.cpp and
 the same names for what goes between that and the page: APP_PKG=path/to/MyApp/build/pkg
 
@@ -8,8 +7,8 @@ the same names for what goes between that and the page: APP_PKG=path/to/MyApp/bu
 Windows CE, Qt, OpenGL ES and the decoder are stand-ins, from SensusAuto's tests/emulate.py (GPL 2.0). The unit's CarPlay program, its menu,
 its player and the iPhone are stand-ins too, made after what the programs of an IHU 3.2 do. So this shows that the program does what it
 should with them, not that the unit behaves like them. Time is made up."""
-import os
 import json
+import os
 import re
 import shutil
 import struct
@@ -17,13 +16,16 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["ambiguous", "parking", "show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "texturefallback"]
-STORIES.extend(("renderthrottle", "fpsidle", "noswapsignal", "input28", "render28", "missingswaps", "queuepressure"))
-STORIES.extend(("latecallback", "render8"))
-DIRECT = ("direct", "directerror", "directslow", "tightpool", "retryerror")
-PAIR_TRIAL = ("pairfast", "pairsame", "pairfail")
-STORIES.extend((*DIRECT, "extprefix", *PAIR_TRIAL))
-if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting"]
+STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerarapid", "camerareject",
+                "cameraoverlay", "cameraauto", "cameranoframe", "camerahome", "cameraunplug", "camerastop",
+                "cameraclosed", "cameracall", "camerapopup", "cameraoff", "cameranative", "cameraread",
+                "camerasilentlayout", "camerachanging", "camerasecond"))
+STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
+                "camerahomeafter", "camerahometap"))
+STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
+if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
     print("".join(d.stdout for d in done), end="")
@@ -32,19 +34,13 @@ if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:
 from unicorn import Uc, UcError, UC_ARCH_ARM, UC_HOOK_BLOCK, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_THUMB  # noqa: E402
 from unicorn.arm_const import *  # noqa: E402, F403
 
-STORY, VERBOSE = sys.argv[1], "-v" in sys.argv
+CASE, VERBOSE = sys.argv[1], "-v" in sys.argv
+STORY, NEW = CASE.removesuffix("_new"), CASE.endswith("_new")               # _new: with the other DiPO.exe that is known, 0F5D5C05
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.abspath(os.environ.get("APP_PKG") or os.path.join(ROOT, "build", "pkg"))      # another app on this core: its build/pkg
-UNIT = os.path.join(os.path.dirname(PKG), "test", STORY)
+UNIT = os.path.join(os.path.dirname(PKG), "test", CASE)
 MANIFEST = open(os.path.join(PKG, "ManifestFile.ini"), "rb").read().decode("utf-16")
 EXE, APP_ID = re.search(r'ViewProcessName\s*= "([^"]+)"', MANIFEST).group(1), re.search(r"PackageID\s*= (0x\w+)", MANIFEST).group(1)
-FPS_KEYS = ("inputFps", "decodeFps", "bufferFps", "requestFps", "drawFps", "videoFps")
-TIMING_KEYS = ("queueMs", "waitMs", "uploadMs", "submitMs", "swapMs")
-TRANSFER_KEYS = ("ageMs", "copyMs", "yMs", "uvMs", "pairCount", "directFrames")
-with open(os.path.join(PKG, "qml", "main.qml"), encoding="utf-8") as page:
-    INT_PROPS = set(re.findall(r"^\s*property\s+int\s+(\w+)\b", page.read(), re.M))
-    FPS_PROPS = {name for name in INT_PROPS if name.endswith("Fps")}
-HAS_FPS = "videoFps" in FPS_PROPS
 HOME = "\\HDD3\\Qt\\%s\\" % APP_ID
 STUBS, HEAP, HEAP_SIZE, STACKS, STACK, BACK, SHARED = 0x70000000, 0x20000000, 0x08000000, 0x60000000, 0x100000, 0x700FFF00, 0x58000000
 R = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3]
@@ -93,7 +89,7 @@ def wstr(a, n=None):
 
 def alloc(n):
     global heap_at
-    n = max(8, (n + 7) & ~7)
+    n = max(16, (n + 15) & ~15)
     if spare.get(n): a = spare[n].pop(); uc.mem_write(a, b"\0" * n)
     else:
         a, heap_at = heap_at, heap_at + n + 16
@@ -134,12 +130,12 @@ while u32(o + 12):
 
 # ---- threads: one runs until it waits ----
 now, stop, in_call, ended = 1000.0, None, 0, None
-threads, current, stacks, born, pending = [], None, list(range(32)), [], []
+threads, current, stacks, born, pending = [], None, list(range(32)), [], []      # born: function, argument, handle
 
 
 class Thread:
     def __init__(self, fn, args, name):
-        self.name, self.wake, self.on, self.then, self.waits_for = name, now, None, None, None
+        self.name, self.wake, self.on, self.then, self.waits_for, self.handle = name, now, None, None, None, 0
         self.place = stacks.pop(0)
         for r in R: uc.reg_write(r, 0)
         for r, a in zip(R, args): uc.reg_write(r, a & 0xFFFFFFFF)
@@ -163,7 +159,8 @@ def run(t, result=None):
         raise
     if stop is None:
         t.wake = NEVER
-        if t in threads: threads.remove(t); stacks.append(t.place)
+        if t in threads: threads.remove(t)
+        stacks.append(t.place); events[t.handle] = True
         return "ended"
     t.pc, t.ctx = uc.reg_read(UC_ARM_REG_LR), uc.context_save()
     if stop != "Wait": t.waits_for = None
@@ -193,186 +190,53 @@ def call(fn, *args):
 
 
 # ---- the stand-ins ----
+work = dict.fromkeys(("wakes", "calls", "gl", "written", "uploaded", "looks", "log", "code", "redraws"), 0)      # what the program did, for speed()
 files, events, next_handle, locks, last_error, held, soon_done = {}, {}, 100, {}, 0, [], []
 props, links, timers, drawn, updates, tiles = {}, {}, {}, {}, 0, []
-fps_writes = []
-priorities = []
-out_at, late, rows = None, [], []
+came, out_at, late, rows = 0, None, [], []                                   # signals on their way to the window's thread; when a picture was decoded; how long each took to be drawn
 layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
 owned = []                                                                   # names that other programs have
 MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d+\\Northline-logs\\Run\d{3}(?:\\view-\d+\.log)?$", re.I)
 
 
+class Share:
+    """memory that the graphics read too, and what they make of it: each dot of a texture is four bytes of it"""
+    AT, STEP, SIZE = 0x94000000, 0x200000, 0x800000
+    high, uniform, two_bytes = {}, {}, False
+    pieces, images, textures, order, frame, last, seen, rows, failed = {}, {}, {}, "", 0, 0, [], [], []
+
+    def make():
+        w, h, about = arg(0), arg(1), arg(2); assert (w, h) == (192, 1344), (w, h)
+        i = next(i for i in range(4) if i not in Share.pieces); Share.pieces[i] = 1
+        at = Share.AT + i * Share.STEP; w32(about, w, h, 0, at, at, 0x41BF7384); return 0x7B000010 + i
+    def image():
+        assert (arg(1), arg(2)) == (0, 0x30B0); w, h, kind, at = struct.unpack("<4I", uc.mem_read(arg(3), 16)); assert w == 192 and not at & 15; Share.high[at] = h; Share.two_bytes = kind != 2; Share.images[at + 1] = at; return at + 1
+    def written(at):                                     # not one that is on the screen or was until just now
+        if (at - Share.AT) % Share.STEP == 0 and at in Share.seen[-2:]: Share.failed.append(at)
+    def read(w, h):
+        """what the program for shared pictures makes of the texture, dot by dot"""
+        a = Share.textures[Share.last]; all_ = bytes(uc.mem_read(a, 768 * Share.high[a])); top, end = Share.high[a] * 2 // 3, round(Share.uniform[2][1]); up = end - round(end * Share.uniform[1][1]); assert Share.uniform[3] == (top, Share.high[a]); m = lambda x, y: all_[y * 768 + x]
+        swap = STORY == "shareknown"                     # these graphics have red and blue the other way round
+        def byte(x, y): i = x & 3; i = i if (Share.order == "rgba") == swap else (2, 1, 0, 3)[i]; return m((x & ~3) + i, y) if STORY != "shareother" and not Share.two_bytes and not (STORY == "directother" and a < Share.AT) else 9
+        limit, out = (lambda v: max(0, min(255, round(v)))), bytearray()
+        Y = [[byte(x, up + y) for x in range(w)] for y in range(h)]; C = {y: [byte(x, top + y) for x in range(w)] for y in range(max(0, up // 2 - 1), end // 2)}
+        def colour(x, y, k):
+            px, py = x // 2, (up + y) // 2; qx, qy = max(0, min(w // 2 - 1, px + (1 if x & 1 else -1))), max(0, min(end // 2 - 1, py + (1 if y & 1 else -1)))
+            return (9 * C[py][2 * px + k] + 3 * C[py][2 * qx + k] + 3 * C[qy][2 * px + k] + C[qy][2 * qx + k]) / 16 - 128
+        for y in reversed(range(h)):
+            for x in range(w):
+                l, u, v = (Y[y][x] - 16) * 1.1644, colour(x, y, 0), colour(x, y, 1)
+                out += bytes((limit(l + 1.596 * v), limit(l - .3918 * u - .813 * v), limit(l + 2.0172 * u), 255))
+        return bytes(out)
+
+
+uc.mem_map(Share.AT, Share.SIZE)
+
+
 class Decoder:
     comp, cb, state, ports, buffers, inputs, free_out, given, made, freed, delay, deaf, ready = 0, 0, 1, {}, {0: [], 1: []}, [], [], [], 0, 0, 0, False, 0
     use, open_ = "", 0
-    # A buffer is unavailable to GLES as soon as it is returned or released.
-    client = {}
-
-    @classmethod
-    def recycle(cls, b):
-        assert b != Textures.reading, "OMX recycled a picture between the two client-memory uploads"
-        cls.client.pop(b, None)
-
-
-def nv12_fixture():
-    """Distinct visible planes, right-edge padding and an eight-row gap before UV."""
-    visible, padded = [], bytearray()
-    for plane, height in enumerate((856, 428)):
-        rows = []
-        for j in range(height):
-            row = bytes([(j + 53 * plane) % 251]) * 748
-            if not j: row = (b"\xc0" if plane else b"\x51") * 8 + row[8:]
-            rows.append(row)
-            padded.extend(row + b"\xfa" * 20)
-        visible.append(b"".join(rows))
-        padded.extend(b"\xfb" * (768 * (4 if plane else 8)))
-    return visible, bytes(padded)
-
-
-if STORY in DIRECT:
-    visible_planes, padded_picture = nv12_fixture()
-
-
-class PictureSignal:
-    """The GUI timer can still run while an earlier queued picture signal is delayed."""
-    delay = 77 if STORY == "latecallback" else 0
-    due = None
-    queued = delivered = requests = 0
-
-    @classmethod
-    def post(cls):
-        assert links["came()"][2] == 2, "not queued: it would run on the decoder's thread"
-        assert cls.due is None, "more than one queued picture signal in flight"
-        cls.queued += 1
-        cls.due = now + cls.delay
-
-    @classmethod
-    def deliver(cls):
-        if cls.due is not None and now >= cls.due:
-            cls.due = None
-            cls.delivered += 1
-            emit("came()")
-
-
-class Textures:
-    """Qt leaves both texture units in use and the second one active."""
-    active, bound, alignment = 1, [7, 8], 8
-    next_id, error, failed = 11, 0, None
-    images, allocations, uploaded, fresh = {}, [], [], []
-    last_pair = None
-    next_render = 0
-    rate = {"render28": 28, "render8": 8}.get(STORY, 0)
-    fresh_at = []
-    # A valid extension changes Qt's pre-existing pixel-store state. An almost
-    # matching name must never authorize touching any of the three parameters.
-    qt_unpack = {0x0CF2: 991, 0x0CF3: 2, 0x0CF4: 3} if STORY in DIRECT else {}
-    unpack = qt_unpack.copy()
-    extensions = (b"GL_EXT_unpack_subimage GL_OES_EGL_image" if STORY in DIRECT else
-                  b"GL_EXT_unpack_subimageX XGL_EXT_unpack_subimage GL_OES_EGL_image" if STORY == "extprefix" else b"")
-    extension_ptr = extension_queries = 0
-    reading, planes = None, set()
-    direct_draws, upload_sources = [], {}
-    slow_uploads, trial_started = 0, None
-    retry_failed = False
-
-    @classmethod
-    def check_plane(cls, data, height):
-        # Require an exact live decoder address, or one of the packed NV12 planes.
-        # In particular, accepting a returned buffer just because its bytes still
-        # look intact would mask a lifetime bug.
-        uv = cls.active == 1
-        origin = data - (768 * 864 if uv else 0)
-        owner = next((b for b, base in Decoder.client.items() if base == origin), None)
-        if owner is not None:
-            assert STORY in DIRECT and cls.failed is None, "unexpected direct upload"
-            assert owner not in Decoder.free_out and owner in Decoder.buffers[1]
-            assert cls.reading in (None, owner) and cls.active not in cls.planes
-            cls.reading = owner
-            cls.planes.add(cls.active)
-            if len(cls.planes) == 2:
-                cls.reading = None
-                cls.planes.clear()
-        elif STORY in DIRECT or STORY == "extprefix":
-            assert sizes.get(data - (748 * 856 if uv else 0)) == 748 * 856 * 3 // 2, "unknown packed plane"
-        pixels = (384 if uv else 768) if owner is not None else 0
-        if cls.qt_unpack:
-            assert cls.unpack == {0x0CF2: pixels, 0x0CF3: 0, 0x0CF4: 0}, (cls.unpack, pixels)
-        pitch = 768 if owner is not None else 748
-        row = bytes(uc.mem_read(data + pitch * 3, 748))
-        if STORY in DIRECT:
-            raw = bytes(uc.mem_read(data, pitch * height))
-            image = raw if pitch == 748 else b"".join(raw[i:i+748] for i in range(0, len(raw), pitch))
-            base = visible_planes[cls.active]
-            assert image == base[:3*748] + row + base[4*748:], "damaged visible plane or padding leak"
-            assert row == bytes((7 * i + row[0]) % 251 for i in range(748))
-        return row, owner
-
-    @classmethod
-    def upload(cls, allocate):
-        global now
-        tex = cls.bound[cls.active]
-        fmt, data = arg(6), arg(8)
-        assert 11 <= tex < cls.next_id and fmt == (0x1909, 0x190A)[cls.active], (tex, fmt, cls.active)
-        assert cls.alignment in (1, 2, 4), "748-byte rows need unpack alignment <= 4"
-        if allocate:
-            size = (arg(3), arg(4))
-            cls.allocations.append((tex, size))
-        else:
-            size = (arg(4), arg(5))
-            assert (arg(2), arg(3)) == (0, 0) and cls.images[tex][:2] == size, (tex, size)
-        # A whole nonuniform row includes the 44 bytes after the last 64-byte block.
-        row, owner = cls.check_plane(data, size[1])
-        if allocate and STORY == "pairfail" and tex >= 15 and cls.failed is None:
-            cls.error, cls.failed = 0x0505, (len(cls.fresh), row)
-            return
-        if allocate and STORY == "texturefallback" and tex >= 13 and cls.failed is None:
-            cls.error, cls.failed = 0x0505, (len(cls.fresh), row)   # GL_OUT_OF_MEMORY, once
-            return
-        if not allocate and STORY in PAIR_TRIAL:
-            # Deliberately spend virtual time in the GL calls, not in the
-            # preceding read or the swap. The trial accelerates both planes.
-            quick = STORY == "pairfast" and cls.trial_started is not None
-            now += ((2, 1) if quick else (8, 4))[cls.active]
-            if cls.trial_started is None and cls.uploaded: cls.slow_uploads += 1
-        if STORY == "directslow" and owner is not None:
-            now += 5
-        if not allocate and STORY in ("directerror", "retryerror") and owner is not None and cls.reading is None:
-            # The first plane succeeded. Both planes must now be retried from
-            # staging memory before allowing a draw, with this exact row.
-            cls.error, cls.failed = 0x0502, (len(cls.fresh), row)
-            cls.uploaded.clear()
-            return
-        if STORY == "retryerror" and cls.failed and not cls.retry_failed and cls.active == 0:
-            assert owner is None and row == cls.failed[1]
-            cls.error, cls.retry_failed = 0x0505, True
-            cls.uploaded.clear()
-            return
-        head = bytes(uc.mem_read(data, 8))
-        assert head == (b"\x51" if cls.active == 0 else b"\xC0") * 8, (tex, head)
-        cls.images[tex] = (*size, row)
-        cls.upload_sources[tex] = owner
-        cls.uploaded.append(tex)
-        if allocate: drawn[fmt] = (*size, head)
-        else: rows.append(row)
-
-    @classmethod
-    def draw(cls):
-        pair = tuple(cls.bound)
-        y, uv = (cls.images[t] for t in pair)
-        assert y[0] == 748 and uv[:2] == (374, y[1] // 2) and y[2] == uv[2], "Y and UV are from different frames"
-        if cls.uploaded:
-            assert all(t in cls.uploaded for t in pair), "draw uses a stale texture"
-            assert cls.reading is None and len({cls.upload_sources[t] for t in pair}) == 1
-            if cls.upload_sources[pair[0]] is not None:
-                cls.direct_draws.append(len(cls.fresh))
-            cls.fresh.append((pair, y[2]))
-            cls.fresh_at.append(now)
-            cls.uploaded.clear()
-        else:
-            assert cls.last_pair == pair, "redraw switched textures without uploading"
-        cls.last_pair = pair
 
 
 def arg(i): return uc.reg_read(R[i]) if i < 4 else u32(uc.reg_read(UC_ARM_REG_SP) + 4 * (i - 4))
@@ -400,18 +264,18 @@ def find_data(a, d, name):
 def omx_state(d, new): d.state = new; pending.append((u32(d.cb), (d.comp, 0, 0, 0, new, 0)))
 
 
-work = dict.fromkeys(("wakes", "calls", "gl", "written", "uploaded", "looks", "log", "code", "redraws"), 0)      # what the program did, for speed()
-
 def on_call(_uc, at, _size, _):
-    global updates, last_error, out_at
+    global updates, last_error, came, out_at, now
     n = names[(at - STUBS) // 4]
+    r = 0
     if n not in ("EnterCriticalSection", "LeaveCriticalSection"): work["calls"] += 1
     if n[:2] == "gl": work["gl"] += 1
-    if n == "memcpy": work["written"] += arg(2)
+    if n == "memcpy":
+        work["written"] += arg(2)
+        if Share.AT <= arg(0) < Share.AT + Share.SIZE: Share.written(arg(0))
     elif n == "glTexSubImage2D": work["uploaded"] += arg(4) * arg(5) * {0x1909: 1, 0x190A: 2}.get(arg(6), 4)
     elif n == "ReadProcessMemory": work["looks"] += 1
     elif n == "WriteFile": work["log"] += arg(2)
-    r = 0
     if n.startswith("omx."): dec = Decoder; assert dec.use and dec.comp == arg(0)
     elif n == "OMX_Deinit": assert not Decoder.use
     if n == "EnterCriticalSection":
@@ -495,11 +359,8 @@ def on_call(_uc, at, _size, _):
             out += wstr(arg(k)) if f[j] == "s" else ("%" + f[i + 1:j + 1]) % arg(k); k += 1; i = j + 1
         wput(arg(0), out); r = len(out)
     # programs and libraries
-    elif n == "CreateThread": r = handle("thread"); born.append((arg(2), arg(3))); arg(5) and w32(arg(5), 0x500)
-    elif n == "CeSetThreadPriority":
-        assert files[arg(0)] == "thread"
-        priorities.append(arg(1)); r = 1
-    elif n == "AddVectoredExceptionHandler": r = 1
+    elif n == "CreateThread": r = handle("thread"); events[r] = False; born.append((arg(2), arg(3), r)); arg(5) and w32(arg(5), 0x500)
+    elif n in ("CeSetThreadPriority", "AddVectoredExceptionHandler"): r = 1
     elif n == "LoadLibraryW": r = handle(wstr(arg(0)))
     elif n == "GetProcAddressW": r = stub(wstr(arg(1)))
     elif n == "??_FIPI_ExternalInterface@@QAAXXZ": uc.mem_write(arg(0), b"\1" * 0x600); Car.interface = arg(0)
@@ -514,22 +375,32 @@ def on_call(_uc, at, _size, _):
     elif n == "ReadProcessMemory":
         a, size = arg(1), arg(3)
         assert files[arg(0)] == "DiPO.exe"
-        if Car.lives and Car.LOW <= a and a + size <= Car.HIGH: uc.mem_write(arg(2), bytes(Car.mem[a:a + size])); w32(arg(4), size); r = 1
+        if Car.status_unavailable and a == Car.STATUS:
+            Car.status_failures += 1
+            w32(arg(4), 0)
+        elif Car.lives and Dim.LIB <= a and a + size <= Dim.END: uc.mem_write(arg(2), bytes(uc.mem_read(a, size))); w32(arg(4), size); r = 1
+        elif Car.lives and Car.LOW <= a and a + size <= Car.HIGH: uc.mem_write(arg(2), bytes(Car.mem[a:a + size])); w32(arg(4), size); r = 1
     elif n == "WriteProcessMemory":
         a, size = arg(1), arg(3); assert files[arg(0)] == "DiPO.exe"
-        assert a >= 0xC0000, "it writes into the code: %x" % a
+        if a >= Dim.LIB:
+            assert Dim.may_write(a, size), "it writes to %x, %d bytes" % (a, size)
+            uc.mem_write(a, bytes(uc.mem_read(arg(2), size))); w32(arg(4), size); uc.reg_write(R[0], 1); return
+        assert a >= Car.CLIENT or (a, size) in ((Car.STATUS, 4), (Car.ASK_KIND, 4), (Car.ASK, 1), (Car.ASK_NOT, 1)), "it writes to %x, %d bytes" % (a, size)
         if Car.lives and STORY != "refused": Car.mem[a:a + size] = uc.mem_read(arg(2), size); Car.written.append((a, size)); w32(arg(4), size); r = 1
     elif n == "?NotifyTouchEvent@IPI_DiPO@@SA?AW4IPI_RESULT@@EPAKK@Z":
         assert Car.interface, "IPILib without its object: the program would end here"
         Car.name_finger(arg(0), u32(arg(1)), arg(2))
+    # the driver display and what the map needs
+    elif n in Dim.CALLS:
+        r = Dim.CALLS[n]()
+        if r is None: return
     # the decoder
     elif n == "OMX_FreeHandle": dec = Decoder; assert dec.comp == arg(0); assert not any(dec.buffers.values()); dec.freed += 1; dec.use = ""
     elif n == "OMX_GetHandle":
         assert cstr(arg(1)) == "OMX.RENESAS.VIDEO.DECODER.H264"
         dec = Decoder; assert not dec.use; dec.use = "used"
-        c = dec.comp = alloc(0x80); dec.cb = arg(3); dec.state = 1; dec.inputs = []; dec.free_out = []; dec.buffers = {0: [], 1: []}
+        c = dec.comp = alloc(0x80); dec.cb = arg(3); dec.state = 1; dec.sorts = 1; dec.kept = None; dec.inputs = []; dec.free_out = []; dec.buffers = {0: [], 1: []}
         dec.ports = {0: [0x60, 0, 0, 0, 4, 2, 0x80000] + [0] * 17, 1: [0x60, 0, 1, 1, 6, 4, 1 << 20] + [0] * 17}
-        if STORY == "tightpool": dec.ports[1][5] = 5
         for off, f in ((0x14, "omx.command"), (0x18, "omx.get"), (0x1C, "omx.set"), (0x38, "omx.allocate"), (0x3C, "omx.free"), (0x40, "omx.empty"), (0x44, "omx.fill")): w32(c + off, stub(f))
         w32(arg(0), c)
     elif n == "omx.command": omx_state(dec, arg(2)) if arg(2) != 2 or dec.state == 3 else setattr(dec, "want_idle", True)
@@ -540,104 +411,85 @@ def on_call(_uc, at, _size, _):
             p = dec.ports[u32(a + 8)]
             if n == "omx.get": w32(a, *p)
             else:
-                p[:] = struct.unpack("<24I", uc.mem_read(a, 96))
+                if u32(a + 8) == 1 and u32(a + 16) > 6 and STORY in ("share", "shareknown", "directfew"): r = 0x80001005
+                else: p[:] = struct.unpack("<24I", uc.mem_read(a, 96))
                 if p[2]: p[6] = p[14] * p[15] * 3 // 2
+        elif what == 0x7F004000:
+            assert u32(a) == 0x10 and u32(a + 8) == 1 and dec.state == 1
+            if STORY == "sorting": r = 0x80001019
+            elif n == "omx.get": w32(a + 12, 1)
+            else: dec.sorts = u32(a + 12)
     elif n == "omx.allocate":
         b = alloc(0x4C); w32(b, 0x4C, 0, alloc(arg(4)), arg(4)); w32(arg(1), b); dec.buffers[arg(2)].append(b)
-        if sum(len(x) for x in dec.buffers.values()) == 10: omx_state(dec, 2)
-    elif n == "omx.free":
-        assert dec.state == 1
-        b = arg(2)
-        if arg(1): dec.recycle(b)
-        dec.buffers[arg(1)].remove(b)
-        for x in (u32(b + 8), b): spare.setdefault(sizes.pop(x), []).append(x)
+        if sum(len(x) for x in dec.buffers.values()) == dec.ports[0][4] + dec.ports[1][4]: omx_state(dec, 2)
+    elif n == "omx.free": assert dec.state == 1; b = arg(2); assert u32(b + 8) not in Share.images.values(), "a buffer goes while the graphics have it"; dec.buffers[arg(1)].remove(b); [spare.setdefault(sizes.pop(x), []).append(x) for x in (u32(b + 8), b)]
     elif n == "omx.fill":
-        b = arg(1)
-        assert b in dec.buffers[1] and b not in dec.free_out, "duplicate or closed output buffer"
-        assert current is not gui, "decoder refill on the render thread"
-        dec.recycle(b)
-        dec.free_out.append(b)
+        assert arg(1) not in dec.free_out; dec.free_out.append(arg(1))
+        if u32(arg(1) + 8) in Share.seen[-2:]: Share.failed.append(u32(arg(1) + 8))
     elif n == "omx.empty": b = arg(1); assert dec.state == 3; dec.inputs.append((bytes(uc.mem_read(u32(b + 8), u32(b + 0x10))), b)); assert u32(b + 0x40) == 0x10
     # Qt
     elif n == "?fromWCharArray@QString@@SA?AV1@PBGH@Z": t = wstr(arg(1), arg(2)); a = alloc(2 * len(t) + 2); wput(a, t); w32(arg(0), a); r = arg(0)
     elif n.startswith("?utf16@"): r = u32(arg(0))
     elif n.startswith("?fromLocalFile"): w32(arg(0), u32(arg(1))); r = arg(0)
-    elif n.startswith("?setSource"):
-        props["source"] = wstr(u32(arg(1)))
-        for key in FPS_PROPS: props[key] = -2 if key == "videoFps" else -1
+    elif n.startswith("?setSource"): props["source"] = wstr(u32(arg(1)))
     elif n == "??0QVariant@@QAA@H@Z": w32(arg(0), arg(1)); r = arg(0)
     elif n == "??0QVariant@@QAA@ABVQString@@@Z": w32(arg(0), u32(arg(1))); r = arg(0)
     # the unit's network framework
     elif n.startswith("?GetInstance@QVICIF"): r = 0x7000F100
-    elif n.startswith("?setProperty"):
-        key, value = cstr(arg(1)), i32(arg(2))
-        props[key] = value
-        if key in FPS_KEYS: fps_writes.append((now, key, value))
-        r = key not in FPS_KEYS or key in FPS_PROPS   # setProperty returns false for dynamic properties
+    elif n.startswith("?setProperty"): props[cstr(arg(1))] = i32(arg(2)); r = 1
     elif n.startswith("?rootObject"): r = 0x7000F000
-    elif n.startswith("?connect@"):
-        signal = cstr(arg(2))[1:]
-        connected = not (STORY == "noswapsignal" and signal == "frameSwapped()")
-        if connected: links[signal] = (arg(3), cstr(arg(4))[1:], arg(5))
-        w32(arg(0), int(connected)); r = arg(0)
+    elif n.startswith("?connect@"): links[cstr(arg(2))[1:]] = (arg(3), cstr(arg(4))[1:], arg(5)); w32(arg(0), 1); r = arg(0)
     elif n.startswith("?startTimer"): timers[len(timers) + 1] = [arg(1), now + arg(1), arg(0)]; r = len(timers)
     elif n.startswith("?killTimer"): timers[arg(1)][1] = NEVER
     elif n.startswith("?timerId"): r = u32(arg(0))
-    elif n.startswith("?update@"): updates += 1; work["redraws"] += 1; PictureSignal.requests += 1
-    elif n.startswith("?activate@"): PictureSignal.post()
+    elif n.startswith("?update@"): updates += 1; work["redraws"] += 1
+    elif n.startswith("?activate@"): assert links["came()"][2] == 2, "not queued: it would run on the decoder's thread"; came += 1
     elif n.startswith("?exec@"): return pause("exec", NEVER)
     elif n == "?getWidgetAttribute@QIVIBuiltInSystemUI@@QBA?AUSystemUI_LayoutInfo@@XZ": w32(arg(1), *layout); r = arg(1)
+    elif n == "?requestFullScreenView@QIVIBuiltInSystemUI@@QBAXXZ":
+        assert current is gui, "SysUI must be called on the GUI thread"
+        full_requests.append(dict(time=now, status=Car.get(Car.STATUS), layout=layout[-1],
+                                  phone=Car.phone(), stream=Car.stream, decoded=Decoder.made))
     elif n.startswith("?requestGetStartUp"): w32(arg(1), 0, 0, 0, 0); r = arg(1)
     elif n.startswith("?registerApp"): tiles.append(wstr(u32(arg(1))))
     elif n.startswith("??0"): r = arg(0)
-    # OpenGL ES
-    elif n == "glGetString":
-        assert arg(0) == 0x1F03 and current is gui and in_call
-        Textures.extension_queries += 1
-        if Textures.extensions:
-            if not Textures.extension_ptr:
-                Textures.extension_ptr = alloc(len(Textures.extensions) + 1)
-                uc.mem_write(Textures.extension_ptr, Textures.extensions + b"\0")
-            r = Textures.extension_ptr
-    elif n == "eglGetCurrentDisplay": r = 0  # Some systems have no EGL display available to the probe.
+    # OpenGL ES, and memory shared with it
+    elif n == "eglCreateImageKHR": r = Share.image()
+    elif n == "eglDestroyImageKHR": gone = Share.images.pop(arg(1)); r = 1; Share.seen[-2:] = [0 if x == gone and gone < Share.AT else x for x in Share.seen[-2:]]      # let go: another decoder may have that memory next
+    elif n == "glEGLImageTargetTexture2DOES": Share.textures[drawn["bound"]] = Share.images[arg(1)]
+    elif n == "glShaderSource": t = cstr(u32(arg(2))); Share.order = t[14:18] if t.startswith("#define BYTES ") else Share.order
+    elif n == "glGetUniformLocation": r = {"part": 1, "size": 2, "rows": 3, "hole": 4, "y": 5, "c": 6}[cstr(arg(1))]
+    elif n == "glGenFramebuffers": w32(arg(1), 9)
+    elif n == "glBindFramebuffer": Share.frame = arg(1) if arg(1) == 9 else 0
+    elif n == "glCheckFramebufferStatus": r = 0x8CD5
+    elif n == "glReadPixels": assert Share.frame; uc.mem_write(u32(uc.reg_read(UC_ARM_REG_SP) + 8), Share.read(arg(2), arg(3)))
     elif n in ("glGetShaderiv", "glGetProgramiv"): w32(arg(2), 1)
-    elif n == "glGetIntegerv":
-        values = {0x0BA2: (0, 0, 768, 1024), 0x0CF5: (Textures.alignment,), 0x84E0: (0x84C0 + Textures.active,),
-                  0x8069: (Textures.bound[Textures.active],)}
-        if arg(0) in (0x0CF2, 0x0CF3, 0x0CF4):
-            assert arg(0) in Textures.unpack, "queried an unsupported unpack parameter"
-            values[arg(0)] = (Textures.unpack[arg(0)],)
-        w32(arg(1), *values.get(arg(0), (7,)))
+    elif n == "glGetIntegerv": w32(arg(1), *((0, 0, 768, 1024) if arg(0) == 0x0BA2 else (4,) if arg(0) == 0x0CF5 else (7,)))
+    elif n in ("glGetString", "eglQueryString"):       # a long list, as real ones are
+        t = b" ".join(b"GL_TEST_extension_%d" % i for i in range(60)) + b"\0"; r = alloc(len(t)); uc.mem_write(r, t)
+    elif n == "eglGetCurrentDisplay": r = 1
+    elif n == "eglGetProcAddress": r = stub(cstr(arg(0))) if "Image" in cstr(arg(0)) else 0
     elif n == "glGetVertexAttribiv": w32(arg(2), 0)
     elif n in ("glCreateShader", "glCreateProgram"): r = 5
-    elif n == "glGenTextures":
-        if STORY in PAIR_TRIAL and Textures.next_id >= 15:
-            assert Textures.trial_started is None and Textures.slow_uploads >= 12, Textures.slow_uploads
-            Textures.trial_started = len(Textures.fresh)
-        w32(arg(1), *range(Textures.next_id, Textures.next_id + arg(0)))
-        Textures.next_id += arg(0)
-    elif n == "glActiveTexture": Textures.active = arg(0) - 0x84C0
-    elif n == "glBindTexture": Textures.bound[Textures.active] = arg(1)
-    elif n == "glPixelStorei":
-        if arg(0) == 0x0CF5: Textures.alignment = arg(1)
-        else:
-            assert arg(0) in Textures.unpack, "set an unsupported unpack parameter"
-            Textures.unpack[arg(0)] = arg(1)
-    elif n == "glTexImage2D": Textures.upload(True)
-    elif n == "glTexSubImage2D": Textures.upload(False)
-    elif n == "glGetError": r, Textures.error = Textures.error, 0
+    elif n == "glGenTextures": drawn["textures"] = drawn.get("textures", 10) + 1; assert arg(0) == 1; w32(arg(1), drawn["textures"])
+    elif n == "glBindTexture": drawn["bound"] = arg(1)
+    elif n == "glFinish": drawn["finished"] = drawn.get("finished", 0) + 1
+    elif n == "glTexImage2D": drawn[arg(6)] = (arg(3), arg(4), bytes(uc.mem_read(arg(8), 8)) if arg(8) else b"")
+    elif n == "glTexSubImage2D":
+        if STORY == "share": now += 4                    # as it is in a car
+        drawn.setdefault("into", []).append(drawn["bound"]); arg(6) != 0x1908 and rows.append(bytes(uc.mem_read(arg(8) + 748 * 3, 748)))
     elif n.startswith("?setSamples@"): props["samples"] = arg(1)
     elif n == "glUniform3fv": drawn["hole"] = struct.unpack("<3f", uc.mem_read(arg(2), 12))
-    elif n == "glUniform2fv": drawn["part"] = struct.unpack("<2f", uc.mem_read(arg(2), 8))
+    elif n == "glUniform2fv":
+        Share.uniform[arg(0)] = struct.unpack("<2f", uc.mem_read(arg(2), 8))
+        if arg(0) == 1 and not Share.frame: drawn["part"] = Share.uniform[1]
     elif n == "glViewport": drawn["last"] = tuple(arg(i) for i in range(4))
-    elif n == "glVertexAttribPointer":
-        assert (arg(0), arg(1), arg(2), arg(4)) == (0, 2, 0x1406, 0)   # tightly packed GL_FLOAT xy
-        drawn["vertex_ptr"] = arg(5)
+    elif n == "glDrawArrays" and Share.frame: Share.last = drawn["bound"]
     elif n == "glDrawArrays":
-        assert arg(0) == 5 and arg(1) == 0 and arg(2) in (4, 6)   # GL_TRIANGLE_STRIP
-        drawn["vertices"] = struct.unpack("<%df" % (2 * arg(2)), uc.mem_read(drawn["vertex_ptr"], 8 * arg(2)))
-        Textures.draw()
-        drawn["at"] = drawn["last"]; drawn["n"] = drawn.get("n", 0) + 1; drawn["when"] = now; out_at is not None and late.append(now - out_at); out_at = None
+        a = Share.textures.get(drawn["bound"])
+        if a:
+            if a not in Share.seen[-1:]: Share.seen.append(a); rows.append(bytes(uc.mem_read(a + 768 * 3, 748)))
+        drawn["shared"] = bool(a); drawn["at"] = drawn["last"]; drawn["n"] = drawn.get("n", 0) + 1; drawn["when"] = now; out_at is not None and late.append(now - out_at); out_at = None
     uc.reg_write(R[0], int(r) & 0xFFFFFFFF)
 
 
@@ -655,12 +507,17 @@ def settings(w, h):
     return [b"\x27" + re.sub(b"\0\0(?=[\0-\3])", b"\0\0\3", raw), b"\x28\xee\x3c\x80"]
 
 
+full_requests = []
 class Car:
     paused = False
+    status_unavailable, status_failures = False, 0
+    SUM, PLACES = (0x0F5D5C05, [0xC2ACC, 0xD037C, 0xD0380, 0xD0388, 0xD0398, 0xD039C, 0xD03A9, 0xD03AC, 0xD03DD]) if NEW else (0x4971FD1F, [0xC2ADC, 0xD038C, 0xD0390, 0xD0398, 0xD03A8, 0xD03AC, 0xD03B9, 0xD03BC, 0xD03ED])
+    STATUS, AT_CLIENT, SESSION, ASK_KIND, AT_SCREEN, AT_INPUT, ASK, ASK_NOT, STREAM = PLACES
     LOW, HIGH, ID, RING = 0x10000, 0x300000, 0x102, 0x70800
     CLIENT, SCREEN, INPUT, THREAD, LIST, TOLD = 0x200000, 0x201000, 0x202000, 0x203000, 0x204000, 0x205000
     UNIT, OURS = (748, 480, 134, 86, 8, 60), (748, 856, 134, 153, 8, 60)
     mem, lives, written, says, asked_menu, asked_phone, fingers, sent, lost = bytearray(HIGH), True, [], [], [], [], [], [], 0
+    whole = False                                                            # a whole picture is sent next
     signalled, woken, locked, waits, todo, busy, slow = False, False, False, False, [], 0, 0
     answers, plays, phone_sends, stream, size, touches = True, True, True, False, None, []
     interface, event_set, player, played = 0, False, "none", 0      # player: "waits" for the ring's event, "reads", "failed", "none"
@@ -672,9 +529,10 @@ class Car:
 
     def begin():
         c, total = Car, 0x811C9DC5
-        for i in range(0x1A000 // 4 - 1): total = total * 0x01000193 & 0xFFFFFFFF                      # its code is zeros here, and a last word that makes the sum right
-        c.put(0x38000 - 4, total ^ (0x4971FD1F * pow(0x01000193, -1, 1 << 32) & 0xFFFFFFFF) if STORY != "other" else 1)
-        c.put(0xC2ADC, 6); c.put(0xD038C, c.CLIENT); c.put(0xD0390, 1); c.put(0xD03A8, c.SCREEN, c.INPUT); c.mem[0xD03BC] = 1
+        c.put(0x1E100, *c.PLACES[:-1], 0 if STORY == "wrongplaces" else c.PLACES[-1])                 # its code is zeros here, the places that it uses, and a last word that makes the sum right
+        for i in range(0x1A000 // 4 - 1): total = (total ^ c.get(0x1E000 + 4 * i)) * 0x01000193 & 0xFFFFFFFF
+        c.put(0x38000 - 4, total ^ (c.SUM * pow(0x01000193, -1, 1 << 32) & 0xFFFFFFFF) if STORY != "other" else 1)
+        c.put(Car.STATUS, 6); c.put(Car.AT_CLIENT, c.CLIENT); c.put(Car.SESSION, 1); c.put(Car.AT_SCREEN, c.SCREEN, c.INPUT); c.mem[Car.ASK_NOT] = 1
         c.put(c.CLIENT + 0x2C, 0); c.put(c.CLIENT + 0x3C, c.CLIENT + 0x100); c.put(c.CLIENT + 0x160, *c.UNIT); c.put(c.INPUT + 0xC, 10, 424, 748, 480)
         c.locked, c.waits, c.todo = False, False, []; c.hum()
         w32(c.LISTED + 0x80, 9)
@@ -686,10 +544,10 @@ class Car:
         """the first iPhone is told what the settings say; that is noted down (_SetupAirPlay), and all that follow are told what is noted"""
         c = Car
         if not c.get(c.CLIENT + 0x2C): w, h, wm, hm, _, rate = struct.unpack_from("<6I", c.mem, c.CLIENT + 0x160); c.put(c.TOLD + 0xC, 8, rate, 0, w, h, wm, hm); c.put(c.CLIENT + 0x2C, c.TOLD)
-        c.size = struct.unpack_from("<2I", c.mem, c.TOLD + 0x18); c.put(0xD0390, 2)
-        soon_done.append((now + 300, lambda: c.put(0xD0390, 4)))
-    def unplug(): Car.put(0xD0390, 1); Car.put(Car.SCREEN + 0x1C, 0); Car.stop()
-    def phone(): return Car.get(0xD0390) in (3, 4)
+        c.size = struct.unpack_from("<2I", c.mem, c.TOLD + 0x18); c.put(Car.SESSION, 2)
+        soon_done.append((now + 300, lambda: c.put(Car.SESSION, 4)))
+    def unplug(): Car.put(Car.SESSION, 1); Car.put(Car.SCREEN + 0x1C, 0); Car.stop()
+    def phone(): return Car.get(Car.SESSION) in (3, 4)
 
     def round():
         """DiPO.exe's one thread for calls and events (UI_FunctionDBServer::DoAction, NEventHandler::EventWaitLoop). After a call it waits for the
@@ -716,22 +574,22 @@ class Car:
 
     def said(v):
         """notifyApplicationScreenStatus"""
-        c, before = Car, Car.get(0xC2ADC)
+        c, before = Car, Car.get(Car.STATUS)
         if v != before:
             owner, popup = c.get(c.SCREEN + 0x1C), c.get(c.SCREEN + 0x58) == 3 and v == 5
             if popup: pass
             elif v in (2, 4, 6): c.car_takes(0)
             elif v in (0, 1): c.car_takes(2)
-            elif v == 3 and owner != 3: c.mem[0xD03B9] = 1
+            elif v == 3 and owner != 3: c.mem[Car.ASK] = 1
             if not popup: c.put(c.SCREEN + 0x58, v)
-            c.put(0xC2ADC, v)
+            c.put(Car.STATUS, v)
         if not c.phone(): return
         c.put(c.INPUT + 0x38, int(v == 3))
         if v == 3 and not c.get(c.INPUT + 8): c.put(c.INPUT + 8, c.THREAD); c.mem[c.THREAD + 0xF0:c.THREAD + 0x100] = c.mem[c.INPUT + 0xC:c.INPUT + 0x1C]; c.put(c.THREAD + 0x108, c.LIST, c.LIST, c.LIST + 2000)
-        if c.mem[0xD03B9]:
-            c.mem[0xD03B9] = 0
-            if not c.mem[0xD03BC] and c.get(0xD0398) == 0: c.asked_phone.append(now); soon_done.append((now + 300, lambda: c.event(c.phone_takes)))
-        if v != 3 or not c.mem[0xD03ED]: c.mem[0xD03BC] = 0
+        if c.mem[Car.ASK]:
+            c.mem[Car.ASK] = 0
+            if not c.mem[Car.ASK_NOT] and c.get(Car.ASK_KIND) == 0: c.asked_phone.append(now); soon_done.append((now + 300, lambda: c.event(c.phone_takes)))
+        if v != 3 or not c.mem[Car.STREAM]: c.mem[Car.ASK_NOT] = 0
 
     def car_takes(owner): Car.put(Car.SCREEN + 0x1C, owner); Car.stop()
 
@@ -741,29 +599,25 @@ class Car:
         if not c.phone(): return
         if c.get(c.SCREEN + 0x1C) in (0, 1): c.asked_menu.append(True); c.put(c.SCREEN + 0x1C, 3)      # the menu would switch to the unit's own CarPlay view
         if not c.phone_sends or c.stream: return
-        c.stream, c.mem[0xD03ED], c.player = True, 1, "waits"
+        c.stream, c.mem[Car.STREAM], c.player = True, 1, "waits"
         assert not u32(c.DATA + 20), "the player would end at once: the last one's stop is still set"
         sent = [0]
 
         def picture():
             if not c.stream: return
-            if c.paused: soon_done.append((now + 20, picture)); return   # static display, still connected
+            if c.paused: soon_done.append((now + 20, picture)); return
             n = sent[0]; sent[0] += 1
-            units = (settings(*c.size) if not n else []) + [(b"\x21" if n else b"\x25") + bytes([1 + (len(c.sent) * 7 + i) % 255 for i in range(200)]) * (n % 7 * 9 + 1 if n else 150) + b"\7" * (n % 4)]
-            records = []
-            if STORY == "input28" and n and n % 4 == 0:
-                # Seven extra SPS/PPS-only records per second must not inflate the input counter.
-                records.extend((struct.pack("<Q", 0), b"".join(struct.pack(">I", len(u)) + u for u in settings(*c.size))))
-            wait = c.write(*records, struct.pack("<Q", 0), b"".join(struct.pack(">I", len(u)) + u for u in units))      # each with its length in front
+            whole = not n or c.whole; c.whole = False
+            units = (settings(*c.size) if whole else []) + [(b"\x25" if whole else b"\x21") + bytes([1 + (len(c.sent) * 7 + i) % 255 for i in range(200)]) * (n % 7 * 9 + 1 if n else 150) + b"\7" * (n % 4)]
+            wait = c.write(struct.pack("<Q", 0), b"".join(struct.pack(">I", len(u)) + u for u in units))      # each with its length in front
             if not wait: c.sent.append(b"".join(b"\0\0\0\1" + u for u in units))
-            rate = 28 if STORY == "input28" else (c.get(c.TOLD + 0x10) or 60)
-            soon_done.append((now + (wait or 1000 / rate), picture))
+            soon_done.append((now + (wait or 1000 / (c.get(c.TOLD + 0x10) or 60)), picture))
         soon_done.append((now + 200, picture))
 
     def stop():
         c = Car
         if c.stream and c.player == "waits": w32(c.DATA + 20, 1); c.signal(); soon_done.append((now + 40, c.stopped))
-        c.stream = False; c.mem[0xD03ED] = 0
+        c.stream = False; c.mem[Car.STREAM] = 0
     def stopped(): assert Car.player == "none" and not u32(Car.DATA + 20), "the player waits for its end for ever"
 
     def signal():
@@ -839,6 +693,184 @@ class Car:
         c.put(t + 0x10C, c.get(t + 0x108))
 
 
+class Dim:
+    """DipoClient.dll as inside.c uses it, the iPhone's second stream, and the unit's display chip"""
+    LIB, ROOM, END = 0x300000, 0x400000, 0x800000
+    CLIENT, SERVER, SESSION = LIB + 0xA8000, LIB + 0xA9000, LIB + 0xAA000
+    WORD = {0x7E460: "displays", 0x7E14C: "type", 0x7E39C: "uuid", 0x82050: "maxFPS", 0x82038: "widthPhysical", 0x82020: "heightPhysical", 0x8200C: "widthPixels", 0x81FF4: "heightPixels", 0x7EC34: "features",
+            0x7E8F8: "streams", 0x7FC48: "streamConnectionID", 0x81A98: "dataPort", 0x7F5CC: "extendedFeatures", 0x811AC: "forceKeyFrame", 0x7F38C: "params", 0x80BFC: "url"}
+    things, count, sent, commands, streams = {}, 0, [], [], []                # sent: what the stream has for its reader
+    given, alive, waits, taken, room_at, closed = 0, False, False, 0, ROOM, False
+    DU, CAR, PIECE = 0xFEB00000, (0x80100000, 0x80400000), 0x90000000
+    led, pieces, order = [], 0, 0
+
+    def may_write(a, size): return a >= Dim.ROOM or (a, size) in ((Dim.SERVER + 0x1C, 4), (Dim.SERVER + 0x24, 4))
+    def begin():
+        d = Dim
+        uc.mem_map(d.LIB, d.END - d.LIB); uc.mem_map(d.DU, 0x70000); uc.mem_map(0xE6150000, 0x1000); uc.mem_map(0x80000000, 0x1000000); uc.mem_map(d.PIECE, 0x1000000)
+        source = open(os.path.join(ROOT, "vendor", "carplay-core", "core", "map.c")).read(); code = re.search(r"CODE\[\] = \{(.*?)\n\};", source, re.S).group(1)
+        places_, total = [(int(a, 16), int(n)) for a, n in re.findall(r"\{ (0x\w+), (\d+) \}", code)], 0x811C9DC5
+        inside_ = open(os.path.join(ROOT, "vendor", "carplay-core", "core", "inside.c")).read()
+        d.names = {int(v, 16): k for k, v in re.findall(r"\b([A-Z_]+) = (0x\w+)", re.search(r"enum \{ DICT_NEW.*?\};", inside_, re.S).group(0))}
+        d.names.update({0x74540: "COPY", 0x74E2C: "SETUP", 0x7956C: "SESSION"})
+        for a in d.names: w32(d.LIB + a, 0xE12FFF1E)                         # bx lr: the library is ARM code, not Thumb
+        words = [a + 4 * k for a, n in places_ for k in range(n)]
+        for a in words[:-1]: total = (total ^ u32(d.LIB + a)) * 0x01000193 & 0xFFFFFFFF
+        want = int(re.search(r"CODE_SUM (0x\w+)u", source).group(1), 16)
+        w32(d.LIB + words[-1], total ^ (want * pow(0x01000193, -1, 1 << 32) & 0xFFFFFFFF) if STORY != "mapother" else 5)
+        w32(d.LIB + 0x1622C, 0xE51FF004, BACK | 1)                           # ldr pc, [pc, #-4]
+        struct.pack_into("<I", Car.mem, 0xBF124, d.LIB + 0x730E8)
+        uc.hook_add(UC_HOOK_CODE, d.library, begin=d.LIB, end=d.LIB + 0x7FFFF)
+        r = d.DU; w32(r + 0x11020, 0x50001, 0x20); w32(r + 0x40, 0, 768, 0, 1024); w32(r + 0x30040, 0, 640, 0, 480); w32(r + 0x51020, 0)
+        for n, w, h, a, b in ((1, 768, 1024, 0x80700000, 0x80A00000), (5, 768, 1024, 0x80700000, 0x80A00000), (2, 640, 480, *d.CAR)):
+            w32(r + n * 0x100, 0, w); w32(r + n * 0x100 + 0x10, w, h); w32(r + n * 0x100 + 0x20, a, b); w32(r + n * 0x100 + 0x90, 1)
+        for a in d.CAR: uc.mem_write(a, b"\x77" * (640 * 480 * 4))
+        d.before = bytes(uc.mem_read(d.DU, 0x70000))
+        uc.hook_add(UC_HOOK_MEM_WRITE, lambda _u, _k, a, size, v, _: d.led.append((now, a - d.DU, v & 0xFFFFFFFF)), begin=d.DU, end=d.DU + 0x6FFFF)
+    def server():
+        """the library sets up a server for the next iPhone"""
+        d = Dim; w32(d.LIB + 0xA2838, d.CLIENT); w32(d.CLIENT, d.SERVER); w32(d.SERVER + 0x1C, d.LIB + 0x74540, 0, d.LIB + 0x7956C)
+
+    # the library's things: dictionaries, lists and words, counted as the library counts them
+    def new(v): Dim.count += 1; h = 0x7A000000 + 16 * Dim.count; Dim.things[h] = [v, 1]; return h
+    def key(h): return Dim.WORD.get(h - Dim.LIB) or Dim.things[h][0]
+    def value(h): return Dim.things[h][0] if h in Dim.things else Dim.WORD[h - Dim.LIB]
+    def library(_uc, at, _size, _):
+        d, n = Dim, Dim.names.get(at - Dim.LIB)
+        if not n: return
+        r, a, th = 0, [arg(i) for i in range(7)], Dim.things
+        def error(p, e=0): w32(p, e)
+        if n == "DICT_NEW": r = d.new({})
+        elif n == "LIST_NEW": r = d.new([])
+        elif n == "TEXT_NEW": assert a[2] == 0x08000100; r = d.new(cstr(a[1]))
+        elif n == "RELEASE":
+            th[a[0]][1] -= 1; assert th[a[0]][1] >= 0, "released once too often: %s" % th[a[0]]
+        elif n == "DICT_SET": th[a[0]][0][d.key(a[1])] = d.value(a[2]); r = 0
+        elif n == "DICT_SET_NUMBER": th[a[0]][0][d.key(a[1])] = a[2] | a[3] << 32
+        elif n == "DICT_GET": r = 1 if d.key(a[1]) in th[a[0]][0] else 0
+        elif n == "DICT_NUMBER": v = th[a[0]][0].get(d.key(a[1])); error(a[2], 0 if v is not None else 5); uc.reg_write(R[1], (v or 0) >> 32); r = (v or 0) & 0xFFFFFFFF
+        elif n in ("DICT_TYPED", "LIST_TYPED"):
+            v = th[a[0]][0].get(d.key(a[1])) if n[0] == "D" else th[a[0]][0][a[1]]
+            error(a[3], 0 if v is not None else 5); r = d.new(v) if v is not None else 0
+        elif n == "LIST_ADD": th[a[0]][0].append(d.value(a[1]))
+        elif n == "LIST_COUNT": r = len(th[a[0]][0])
+        elif n == "ADD_STREAM": th[a[0]][0].setdefault("streams", []).append(d.value(a[1]))
+        elif n == "LISTEN": w32(a[4], 7011); w32(a[6], 0x5001); d.alive = d.closed = False
+        elif n == "KEY_NEW": assert a[1:3] == [0x55667788, 0x11223344] and a[5] == 32; uc.mem_write(a[6], b"K" * 32)
+        elif n == "KEY_OLD": uc.mem_write(a[4], b"K" * 16); uc.mem_write(a[5], b"I" * 16)
+        elif n == "CHACHA_BEGIN": assert bytes(uc.mem_read(a[1], 32)) == b"K" * 32; d.nonce = struct.unpack("<Q", uc.mem_read(a[2], 8))[0]; assert d.nonce == d.taken, "picture %d opened with the number of %d" % (d.taken, d.nonce); d.taken += 1
+        elif n == "CHACHA_ALSO": assert a[2] == 128
+        elif n in ("CHACHA_RUN", "AES_RUN"): uc.mem_write(a[3], bytes(x ^ 0x5A for x in uc.mem_read(a[1], a[2]))); r = a[2] if n[0] == "C" else 0
+        elif n == "CHACHA_END": error(a[3], 0 if bytes(uc.mem_read(a[2], 16)) == b"S" * 16 else 9)
+        elif n == "SEND_COMMAND": d.commands.append(dict(th[a[1]][0])); d.asked(d.commands[-1])
+        elif n in ("COPY", "SETUP", "SESSION"): d.went_on.append((n, a[:3]))
+        elif n in ("LIST_TYPE", "DICT_TYPE", "AES_BEGIN", "AES_END"): pass
+        else: raise AssertionError(n)
+        uc.reg_write(R[0], r & 0xFFFFFFFF)
+    went_on, strayed, answers = [], [], "map"            # what an iPhone does when it is asked for a whole picture: "map", "middle", "nothing"
+    def asked(c):
+        """as iOS has it: the screen is read from params, and is the middle one without that"""
+        if c["type"] != "forceKeyFrame" or Dim.answers == "nothing": return
+        if c.get("params", {}).get("uuid") == Dim.told["displays"][-1]["uuid"] and Dim.answers == "map": Dim.given = 0      # the stream's first picture is a whole one
+        else: Car.whole = True
+
+    def enter(fn, args, stack=(), **regs):
+        """the library calls one of its pointers. stack: { place from the stack's start: word }"""
+        global current
+        assert u32(fn), "nothing is there"
+        t = Thread(fn, args, "the library"); uc.context_restore(t.ctx)
+        sp = uc.reg_read(UC_ARM_REG_SP) - 0x400
+        for at, v in dict(stack).items(): w32(sp + at, v)
+        uc.reg_write(UC_ARM_REG_SP, sp); uc.reg_write(UC_ARM_REG_LR, Dim.LIB + 0x1622C)
+        if "r9" in regs: uc.reg_write(UC_ARM_REG_R9, regs["r9"])
+        uc.reg_write(UC_ARM_REG_CPSR, uc.reg_read(UC_ARM_REG_CPSR) & ~0x20); t.pc = fn; t.ctx = uc.context_save()      # ARM
+        before = current
+        watch = uc.hook_add(UC_HOOK_CODE, lambda _u, a, _s, _: Dim.strayed.append(hex(a)), begin=base, end=base + 0xFFFFF)      # the app's own code, which DiPO.exe does not have
+        how = run(t)
+        while how != "ended": assert t.on(), "it waits in the library: " + how; then, t.on, t.then = t.then, None, None; how = run(t, then())
+        uc.hook_del(watch)
+        current = before
+
+    def info():
+        """/info: gives what the iPhone is told"""
+        d = Dim; answer = d.new({"displays": [{"uuid": "the middle screen"}]}); d.went_on.clear()
+        d.enter(u32(d.SERVER + 0x1C), (1, d.LIB + 0x7F410, 3, 4), {0x58 + 4: answer, 0x58 + 32: d.LIB + 0x7594})
+        assert d.went_on == [("COPY", [1, d.LIB + 0x7F410, 3])], "the library's own does not go on as it was: %s" % d.went_on
+        return d.things[answer][0]
+    def setup(request):
+        d = Dim; answer = d.new({}); q = d.new(request); d.went_on.clear()
+        d.enter(u32(d.SESSION + 0x48), (d.SESSION, 2, 3), {0x8C + 32: d.LIB + 0x8080, 0x8C + 36 + 16: answer}, r9=q)
+        assert d.went_on == [("SETUP", [d.SESSION, 2, 3])], d.went_on
+        return d.things[answer][0]
+    def session(paired):
+        d = Dim; w32(d.SESSION + 0x48, d.LIB + 0x74E2C); w32(d.SESSION + 0x310, paired); d.went_on.clear()
+        d.enter(u32(d.SERVER + 0x24), (d.SERVER, d.SESSION, 3)); assert d.went_on == [("SESSION", [d.SERVER, d.SESSION, 3])], d.went_on
+
+    def connect(paired=1, pictures=NEVER):
+        """an iPhone, up to its first pictures of the map"""
+        d = Dim; d.told = d.info(); d.session(paired); d.features = d.setup({"sourceVersion": "1"}); d.sealed = paired
+        d.answer = d.setup({"streams": [{"type": 110}, {"type": 111, "streamConnectionID": 0x1122334455667788}]})
+        d.sent, d.taken, d.given = [], 0, 0
+        screens = [x for x in d.told["displays"] if x.get("uuid") != "the middle screen"]
+        if not screens: return
+        d.alive = True
+        stream = open(os.path.join(ROOT, "vendor", "carplay-core", "tests", "data", "map.h264"), "rb").read()
+        units, last = [u for u in re.split(b"\0\0\0?\1", stream) if u], []
+        sps, pps, frames = next(u for u in units if u[0] & 31 == 7), next(u for u in units if u[0] & 31 == 8), [u for u in units if u[0] & 31 in (1, 5)]
+        d.settings = (b"\1" + sps[1:4] + b"\xFF\xE1" + struct.pack(">H", len(sps)) + sps + b"\1" + struct.pack(">H", len(pps)) + pps)
+        d.send(1, d.settings)
+        def picture():
+            if not d.alive: return
+            if d.given >= min(len(frames), pictures): soon_done.append((now + 50, picture)); return      # until it is asked for a whole one
+            d.send(0, struct.pack(">I", len(frames[d.given])) + frames[d.given]); d.given += 1; soon_done.append((now + 1000 / screens[0]["maxFPS"], picture))
+        soon_done.append((now + 100, picture))
+    def send(kind, b):
+        if kind == 0: b = bytes(x ^ 0x5A for x in b) + (b"S" * 16 if Dim.sealed else b"")
+        Dim.sent.append(struct.pack("<IB", len(b), kind) + b"\0" * 123 + b)
+
+    # what is on show
+    def shown(): return u32(Dim.DU + 0x220) & ~15
+    def screen(at): return bytes(uc.mem_read(at, 640 * 480 * 4))
+
+    # the system's functions
+    def accept():
+        def go(): return 0x5002 if Dim.alive else 0xFFFFFFFF
+        pause("accept", NEVER, lambda: Dim.alive or Dim.closed, go)
+    def select():
+        assert u32(arg(1)) == 1 and u32(arg(1) + 4) == 0x5002
+        pause("select", now + 200, lambda: Dim.sent or Dim.closed or not Dim.alive, lambda: int(bool(Dim.sent or Dim.closed or not Dim.alive)))
+    def recv():
+        a, n = arg(1), arg(2)
+        def go():
+            if not Dim.sent: return 0
+            b = Dim.sent[0][:n]; uc.mem_write(a, b); Dim.sent[0] = Dim.sent[0][n:]
+            if not Dim.sent[0]: Dim.sent.pop(0)
+            return len(b)
+        pause("recv", NEVER, lambda: Dim.sent or Dim.closed or not Dim.alive, go)
+    def closesocket():
+        if arg(0) == 0x5002 or not Dim.alive: Dim.closed = True
+        return 0
+    def allocate():
+        assert files[arg(0)] == "DiPO.exe" and arg(3) == 0x3000 and arg(4) == 0x40
+        r, Dim.room_at = Dim.room_at, Dim.room_at + (arg(2) + 0xFFFF & ~0xFFFF); assert Dim.room_at <= Dim.END; return r
+    def kernel():
+        what, w = arg(1), arg(2)
+        if what == 1:
+            at, n = u32(w), u32(w + 4); assert at == 0xE6150000 or at == Dim.DU or 0x80000000 <= at and at + n <= 0x81000000 or Share.AT <= at and at + n <= Share.AT + Share.SIZE or Dim.PIECE <= at and at + n <= Dim.PIECE + 0x1000000, "%x is not the display's" % at
+            w32(arg(4), at)
+        return 1
+    def piece():
+        if arg(0) == 192: return Share.make()
+        Dim.pieces += 1; assert arg(0) == 640 and arg(1) * 2560 >= 2 * 1228800 + 16; return 0x7B000000
+    def piece_end():
+        if arg(0) == 0x7B000000: Dim.pieces -= 1
+        else: del Share.pieces[arg(0) - 0x7B000010]; assert not Share.images or STORY != "leave"
+        return 0
+    CALLS = {"accept": accept, "select": select, "recv": recv, "closesocket": closesocket, "ioctlsocket": lambda: 0, "VirtualAllocEx": allocate, "FlushInstructionCache": lambda: 1, "LoadKernelLibrary": lambda: handle("memory"),
+             "KernelLibIoControl": kernel, "NGFX_CreatePixmapSurface": piece, "NGFX_DeletePixmapSurface": piece_end, "?GetCurrent3DRenderAddress@NSurface@@QAAKXZ": lambda: Dim.PIECE if arg(0) == 0x7B000000 else Share.AT + (arg(0) - 0x7B000010) * Share.STEP}
+
+
+Dim.CALLS = {k: getattr(v, "__func__", v) for k, v in Dim.CALLS.items()}
 uc.hook_add(UC_HOOK_CODE, on_call, begin=STUBS, end=STUBS + 0xEFFF)
 
 
@@ -850,17 +882,15 @@ def decode(d_):
         d_.given.append(d)
         pending.append((u32(d_.cb + 4), (d_.comp, 0, b)))
         if d_.deaf: continue
+        stamp = u32(b + 0x38), u32(b + 0x3C)
+        if d_.sorts:                                                        # as in the car: each comes out when the next has come
+            stamp, d_.kept = d_.kept, stamp
+            if not stamp: continue
         out, p = d_.free_out.pop(0), d_.ports[1]
-        assert out not in d_.client
-        d_.client[out] = u32(out + 8)
-        if STORY in DIRECT:
-            assert p[14:16] == [768, 864] and p[6] == len(padded_picture)
-            uc.mem_write(u32(out + 8), padded_picture)
-        else:
-            for i in range(0, p[14] * p[13], p[14] * 100): uc.mem_write(u32(out + 8) + i, b"\x51" * 8)
-            uc.mem_write(u32(out + 8) + p[14] * p[15], b"\xC0" * 8)
+        for i in range(0, p[14] * p[13], p[14] * 100): uc.mem_write(u32(out + 8) + i, b"\x51" * 8)
+        uc.mem_write(u32(out + 8) + p[14] * p[15], b"\xC0" * 8)
         for at in (0, p[14] * p[15]): uc.mem_write(u32(out + 8) + at + p[14] * 3, bytes((7 * i + d_.made) % 251 for i in range(p[14])))      # a row of its own in each picture
-        w32(out + 0x10, p[14] * p[15] * 3 // 2); w32(out + 0x38, u32(b + 0x38), u32(b + 0x3C)); w32(out + 0x40, 0x10); d_.made += 1
+        w32(out + 0x10, p[14] * p[15] * 3 // 2); w32(out + 0x38, *stamp); w32(out + 0x40, 0x10); d_.made += 1
         pending.append((u32(d_.cb + 8), (d_.comp, 0, out))); out_at = now
 
 
@@ -877,22 +907,18 @@ def emit(signal, *values):
     w32(SCRATCH, 0, *[SCRATCH + 64 + 4 * i for i in range(len(values))])
     if values: w32(SCRATCH + 64, *values)
     call(u32(meta + 12), receiver, 0, ids[slot], SCRATCH)
-    if signal == "afterRendering()":
-        assert (Textures.active, Textures.bound, Textures.alignment) == (1, [7, 8], 8), "Qt's texture state changed"
-        assert Textures.unpack == Textures.qt_unpack, ("Qt's unpack state changed", Textures.unpack)
-        assert Textures.reading is None, "partial direct upload"
 
 
 def advance(ms):
     """lets the unit run for this long"""
-    global now, updates
+    global now, updates, came
     end = now + ms
     while True:
         decode(Decoder)
         Car.round()
         for x in sorted((x for x in soon_done if x[0] <= now), key=lambda x: x[0]): soon_done.remove(x); x[1]()
         while pending: fn, a = pending.pop(0); threads.append(Thread(fn, a, "callback"))
-        while born: fn, a = born.pop(0); threads.append(Thread(fn, (a,), "thread at %x" % fn))
+        while born: fn, a, h = born.pop(0); threads.append(Thread(fn, (a,), "thread at %x" % fn)); threads[-1].handle = h
         ran = False
         for t in list(threads):
             if t in threads and (t.wake <= now or (t.on and t.on())):
@@ -900,20 +926,12 @@ def advance(ms):
                 run(t, then() if then else None); ran = True
         for i, t in list(timers.items()):
             if t[1] <= now: t[1] = now + t[0]; w32(SCRATCH + 128, i); call(u32(u32(t[2]) + 24), t[2], SCRATCH + 128)
-        PictureSignal.deliver()
-        if updates and now >= Textures.next_render:
-            updates = 0
-            emit("afterRendering()")
-            if "frameSwapped()" in links and (STORY != "missingswaps" or len(Textures.fresh) % 2 == 0):
-                emit("frameSwapped()")
-            if STORY == "renderthrottle": Textures.next_render = now + 33
-            if Textures.rate: Textures.next_render = now + 1000 / Textures.rate
+        while came: came -= 1; emit("came()")
+        if updates: updates = 0; emit("afterRendering()"); emit("frameSwapped()")
         if ran and any(t.wake <= now or (t.on and t.on()) for t in threads) or born or pending: continue
         if now >= end: return
         soon = [end] + [t.wake for t in threads if t.wake > now] + [t[1] for t in timers.values() if t[1] > now] + [x[0] for x in soon_done]
         soon += [Decoder.ready] * (Decoder.ready > now)
-        if PictureSignal.due is not None and PictureSignal.due > now: soon.append(PictureSignal.due)
-        if Textures.rate and updates and Textures.next_render > now: soon.append(Textures.next_render)
         now = max(now + .01, min(soon))
 
 
@@ -970,48 +988,7 @@ def connected(first_size=True):
 def live(where=(10, 56, 748, 856)):
     drawn.pop("at", None); press(2, 1); advance(250)
     check("the page says that it asks", props["live"] == 1, props)
-    check("the picture comes, in its place", until(lambda: "at" in drawn, 5000) and drawn["at"] == place_of(*where) and now_is("live", "pictureWidth", "pictureHeight") == (2, where[2], where[3]), (drawn, props))
-
-
-def check_textures(height):
-    expected = {11: (748, height), 12: (374, height // 2), 13: (748, height), 14: (374, height // 2)}
-    sizes = {tex: data[:2] for tex, data in Textures.images.items()}
-    check("both texture pairs match the %d-row image" % height, sizes == expected, sizes)
-
-
-def check_strip(where, cutout):
-    vertices = drawn.get("vertices", ())
-    if cutout:
-        x, y = 1 - 2 * 288 / 748, 1 - 2 * 48 / 856
-        expected = (-1, 1, x, 1, -1, -1, x, y, 1, -1, 1, y)
-    else:
-        expected = (-1, -1, 1, -1, -1, 1, 1, 1)
-    check(where + (" leaves exactly 288x48 pixels at top right" if cutout else " keeps the complete video quad"),
-          len(vertices) == len(expected) and all(abs(a - b) < 1e-6 for a, b in zip(vertices, expected)), vertices)
-
-
-def check_fps(what, expected, tolerance=0):
-    if isinstance(expected, int): expected = (expected,) * len(FPS_KEYS)
-    actual = tuple(props.get(key, -1) for key in FPS_KEYS)
-    assert len(expected) == len(FPS_KEYS)
-    check(what, all(abs(a - b) <= tolerance for a, b in zip(actual, expected)), (FPS_KEYS, actual, expected, fps_writes[-6:]))
-
-
-def check_slow_render(rate):
-    if not HAS_FPS: return
-    source, decoded, copied, requested, submitted, swapped = values = now_is(*FPS_KEYS)
-    check("input and decoder sustain 60 fps without backpressure",
-          abs(source - 60) <= 1 and abs(decoded - 60) <= 1 and props.get("queueBlocked") == 0, values)
-    check("copying and requests keep up with the available render slots",
-          abs(submitted - rate) <= 1 and abs(swapped - rate) <= 1 and
-          submitted - 1 <= requested <= copied + 1 and submitted - 1 <= copied <= decoded + 1, values)
-
-
-def check_last_picture():
-    # The nonuniform row is unique within 251 frames. Check the whole row including its 44-byte tail.
-    last = bytes((7 * i + Decoder.made - 1) % 251 for i in range(748))
-    check("after input pauses the last decoded picture reaches the screen",
-          Decoder.made == len(Car.sent) and Textures.fresh[-1][1] == last, (Decoder.made, len(Car.sent)))
+    check("the picture comes, in its place", until(lambda: "at" in drawn, 5000) and drawn["at"] == place_of(*where) and now_is("live", "pictureHeight") == (2, where[3]), (drawn, props))
 
 
 def show():
@@ -1021,31 +998,12 @@ def show():
     check("nothing is said to the unit unasked", not Car.says and not any(a < 0x200000 for a, n in Car.written), (Car.says, Car.written))
     live(); advance(20000)
     check("the unit is told once that CarPlay is on the screen, and its menu is not asked to switch", Car.says == [3] and not Car.asked_menu, (Car.says, Car.asked_menu))
-    check("and still knows what the menu itself said", Car.get(0xC2ADC) == 6)
+    check("and still knows what the menu itself said", Car.get(Car.STATUS) == 6)
     check("the unit's player gets none of the large pictures, and goes on waiting", Car.played == 0 and Car.player == "waits" and Car.lost == 0, (Car.played, Car.player, Car.lost))
     n = len(Decoder.given)
     check("every picture reaches the decoder, whole and in order, also over the end of the ring", n > 1100 and Decoder.given == Car.sent[:n] and len(Car.sent) - n < 4, (n, len(Car.sent)))
     check("60 a second on the screen, in whole blocks for the decoder", drawn["n"] > 1100 and Decoder.ports[1][12:14] == [752, 864] and drawn[0x1909][:2] == (748, 856), (drawn["n"], Decoder.ports[1]))
     check("each picture is drawn as soon as it is decoded, not at the next look", len(late) > 1100 and max(late[5:]) < 1, (len(late), max(late), sum(late) / len(late)))
-    check_textures(856)
-    check_strip("full view", False)
-    press(4, 1); advance(200); check_strip("optional diagnostics", HAS_FPS)
-    press(4, 0); advance(200); check_strip("clean view", False)
-    if HAS_FPS:
-        check_fps("full view reports the 60 fresh swaps per second", 60, 1)
-        check("the page declares the complete transfer and timing counters",
-              set(TIMING_KEYS + TRANSFER_KEYS) <= INT_PROPS, INT_PROPS)
-        check("instant mock pipeline reports zero elapsed times and two packed texture pairs",
-              now_is(*TIMING_KEYS) == (0,) * 5 and now_is(*TRANSFER_KEYS) == (0, 0, 0, 0, 2, 0), props)
-    check("null GL extension string retains packed uploads", Textures.extension_queries == 1 and not Textures.direct_draws)
-    pairs = [pair for pair, _ in Textures.fresh]
-    check("fresh frames alternate between two texture pairs without reallocating",
-          len(pairs) > 1100 and len(Textures.allocations) == 4 and all(pair == ((11, 12), (13, 14))[i % 2] for i, pair in enumerate(pairs)),
-          (pairs[:8], len(pairs), Textures.allocations[:8]))
-    count = drawn["n"]
-    emit("afterRendering()"); emit("frameSwapped()")
-    check("an extra Qt repaint reuses the last frame without uploading it again",
-          drawn["n"] == count + 1 and len(Textures.fresh) == len(pairs) and Textures.last_pair == pairs[-1])
     area = (10, 56, 748, 856)
     check("touches are taken where the picture is", struct.unpack_from("<4I", Car.mem, Car.INPUT + 0xC) == area == struct.unpack_from("<4I", Car.mem, Car.THREAD + 0xF0))
     Car.touch(5, (110, 156), (110, 156)); advance(3); press(3, 1); advance(300)
@@ -1055,8 +1013,7 @@ def show():
     check("a swipe of the same finger, from its very start, and nothing of the tap", Car.touches == [(int(i < 39), x - 10, y - 56) for i, (x, y) in enumerate(way)], Car.touches)
     Car.touches.clear(); press(3, 1); advance(1000); check("a press that the unit does not have does nothing", not Car.touches and len(Car.fingers) == 2)
     place(2); advance(1500)
-    check_fps("closing the tile clears the sample", -1)
-    check("closed, the car takes the screen back, and the phone stops", Car.says == [3, 6] and Car.get(Car.SCREEN + 0x1C) == 0 and not Car.stream and Car.get(0xC2ADC) == 6, Car.says)
+    check("closed, the car takes the screen back, and the phone stops", Car.says == [3, 6] and Car.get(Car.SCREEN + 0x1C) == 0 and not Car.stream and Car.get(Car.STATUS) == 6, Car.says)
     check("the touches' place is as before", struct.unpack_from("<4I", Car.mem, Car.INPUT + 0xC) == (10, 424, 748, 480) and Decoder.freed == 1 and props["live"] == 0)
     place(4); check("back in full view it goes on by itself", until(lambda: props["live"] == 2, 5000) and Car.says == [3, 6, 3])
     os.makedirs(real("\\UH1")); place(3); advance(7000); advance(4000); check("nothing is written to a stick", not os.listdir(real("\\UH1")))
@@ -1067,295 +1024,16 @@ def show():
     check("old USB session untouched", open(real(folder + "\\Run001\\view-0001.log"), "rb").read() == b"keep")
     check("ignores nonnumeric mount", not os.listdir(real("\\UHfake\\Northline-logs")))
     check("but to one with the folder for it: this log, once, with the speed", (t := open(real("\\UH10\\Northline-logs\\Run002\\view-0001.log"), encoding="latin-1", newline="").read()) and len(t) > 2000 and the_log().startswith(t) and "large pieces" in t and re.search(r"\[delay\] a picture is decoded \d ms after it came \(at most \d+\), and drawn after \d ms", t) and re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (59|60) drawn", t), t[-600:])
-    check("direct rendering and swap timing", links["afterRendering()"][2] == links["frameSwapped()"][2] == 1)
-    check("frame pacing and copy measurements reach the USB log",
-          re.search(r"\[pace\] span=50\d\d fresh=30[01] gaps=30[01] late=0 idle=0 .* pairs=2", t)
-          and re.search(r"\[copy\] n=200 .* skipped=0 replaced=0", t), t[-600:])
-    check("decoder and picture worker request priorities 246 and 250",
-          re.search(r"\[thread\] decoder: .*priority 246", t) and re.search(r"\[thread\] pictures: .*priority 250", t)
-          and 246 in priorities and 250 in priorities, priorities)
-    if HAS_FPS:
-        check("pipeline rates, timings and transfer samples reach the USB log",
-              "[pipeline]" in t and "[timing]" in t and t.count("[transfer]") > 1)
     check("DiPO.exe is called with both signals, and let go at once", not Car.waits and max(int(x) for x in re.findall(r"(?:done|taken in) after (\d+) ms", the_log())) < 20, re.findall(r".* after \d+ ms", the_log()))
     Car.unplug(); advance(600)
     check("the player was let go", Car.player == "none")
     good = {bytes((7 * i + k) % 251 for i in range(748)) for k in range(251)}
     check("all pictures are whole, copied in either way", len(rows) > 2000 and all(row in good for row in rows), (len(rows), [i for i, row in enumerate(rows) if row not in good][:20]))
-    check("anti-aliasing explicitly off after a successful start", props.get("samples") == 0 and not os.path.exists(real(HOME + "data\\plain-try")), props)
-
-
-def renderthrottle():
-    """60 Hz input and a simulated slow compositor: identify losses after copying."""
-    connected(); live(); advance(11500)
-    log = the_log()
-    pace = re.findall(r"\[pace\] span=(\d+) fresh=(\d+) gaps=(\d+) late=(\d+) idle=(\d+)", log)
-    check("a slow GUI is visible in the swap intervals", len(pace) >= 2 and
-          all(26 <= int(n)*1000/int(span) <= 31 and n == gaps == late and idle == "0"
-              for span, n, gaps, late, idle in pace), pace)
-    if pace:
-        span, fresh = map(int, pace[-1][:2])
-        check_slow_render(round(fresh * 1000 / span))
-    check("the decoder keeps up even when the GUI is throttled",
-          re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (2[6-9]|30) drawn", log), log[-600:])
-    counts = re.findall(r"\[copy\] n=(\d+) .* skipped=(\d+) replaced=(\d+)", log)
-    check("each decoder output is either skipped or copied and each copy is drawn or replaced",
-          counts and all(360 <= int(n) + int(skip) <= 475 and abs(int(n) - int(lost) - 200) < 3
-                         for n, skip, lost in counts), counts)
-
-
-def input28():
-    connected(); live(); advance(3500)
-    check("the phone sends fewer pictures than requested and includes separate settings",
-          Car.get(Car.TOLD + 0x10) == 60 and 90 <= len(Textures.fresh) <= 105 and the_log().count("the stream's settings") >= 20)
-    if HAS_FPS: check_fps("28 fps input propagates through all six stages, excluding setup records", 28, 1)
-
-
-def render28():
-    connected(); live(); advance(3500)
-    check("rendering at 28 fps coalesces updates from a 60 fps source",
-          len(Decoder.given) >= 200 and 90 <= len(Textures.fresh) <= 105, (len(Decoder.given), len(Textures.fresh)))
-    check_slow_render(28)
-
-
-def latecallback():
-    """Signal delivery is delayed 77 ms, while the 20 ms GUI timer can still run."""
-    connected(); live(); advance(800)
-    first, delivered, requested = len(Textures.fresh), PictureSignal.delivered, PictureSignal.requests
-    advance(3000)
-    times = Textures.fresh_at[first:]
-    signals = PictureSignal.delivered - delivered
-    requests = PictureSignal.requests - requested
-    check("the GUI timer continues to show fresh frames while the queued callback waits",
-          20 <= signals <= 40 and len(times) >= 2 * signals and max(b - a for a, b in zip(times, times[1:])) <= 50,
-          (signals, requests, len(times)))
-    check("timer and late callback do not request the same generation twice", requests == len(times), (requests, len(times)))
-    if HAS_FPS:
-        check("queue timing reports the delayed signal even after a timer redraw",
-              76 <= props.get("queueMs", -1) <= 78, props)
-    Car.paused = True; advance(200)
-    check_last_picture()
-    check("the pending callback drains exactly once", PictureSignal.queued == PictureSignal.delivered and PictureSignal.due is None)
-    before = PictureSignal.requests
-    advance(500)
-    check("no requests for unchanged video", PictureSignal.requests == before)
-    PictureSignal.delay = 0; Car.paused = False; advance(2600)
-    if HAS_FPS: check_fps("immediate signal delivery recovers 60 fps", 60, 1)
-
-
-def render8():
-    """The GUI receives signals immediately but rendering is held to eight slots per second."""
-    connected(); live(); advance(500)
-    first, delivered = len(Textures.fresh), PictureSignal.delivered
-    advance(3000)
-    copies = PictureSignal.delivered - delivered  # immediate dispatch, one signal for each published copy
-    frames = len(Textures.fresh) - first
-    check("an 8 fps compositor makes progress with fewer than 48 copies per second",
-          23 <= frames <= 25 and frames <= copies < 3 * 48, (frames, copies))
-    check_slow_render(8)
-    if HAS_FPS:
-        check("wait covers the oldest pending request, simulated GL and swap take zero time",
-              60 <= props.get("waitMs", -1) <= 130 and
-              all(props.get(key) == 0 for key in ("uploadMs", "submitMs", "swapMs")), props)
-    if HAS_FPS: check("the reported buffer rate reflects the reduced copying", 7 <= props["bufferFps"] < 48, props)
-    # Stop partway through a render interval with a newer decoded frame waiting.
-    advance(Textures.next_render - now + 47)
-    Car.paused = True; advance(200)
-    check_last_picture()
-    count = len(Textures.fresh)
-    advance(400)
-    check("the idle picture stays put without fresh uploads", len(Textures.fresh) == count)
-    # Disconnect with pending work and recover at normal speed.
-    Car.paused = False; advance(350); Car.unplug(); advance(1500)
-    check("a slow renderer releases the decoder on disconnect", Decoder.freed == 1 and props["live"] == 0, props)
-    Textures.rate = Textures.next_render = 0
-    first = len(Textures.fresh)
-    Car.connect()
-    check("new pictures after reconnect", until(lambda: len(Textures.fresh) > first, 6000))
-    advance(2400)
-    if HAS_FPS: check_fps("full speed after reconnect", 60, 1)
-
-
-def missingswaps():
-    connected(); live(); advance(3500)
-    check("all fresh pictures reach GL despite intermittent swap callbacks", len(Textures.fresh) >= 200)
-    if HAS_FPS: check_fps("a missing swap callback reduces only the last counter", (60, 60, 60, 60, 60, 30), 1)
-
-
-def queuepressure():
-    connected(); live(); advance(1400)
-    Decoder.delay = 42
-    advance(2200)
-    if HAS_FPS:
-        check("a full decoder queue flags reduced input as backpressure", props.get("queueBlocked") == 1, props)
-    Decoder.delay = 0
-    advance(3000)
-    if HAS_FPS:
-        check("backpressure clears after the queue drains", props.get("queueBlocked") == 0, props)
-        check_fps("all stages recover after queue pressure", 60, 1)
-
-
-def fpsidle():
-    connected(); live(); advance(400)
-    check("CarPlay Full declares all six FPS properties", EXE != "CarPlayFull.exe" or set(FPS_KEYS) <= FPS_PROPS, FPS_PROPS)
-    check_fps("the first partial second has no FPS estimate", -1)
-    advance(1700)
-    check_strip("live video", False)
-    if not HAS_FPS:
-        check_fps("a page without the counter keeps it disabled", -1)
-        return
-    check_fps("the first complete samples reflect the incoming video", 60, 1)
-    Car.paused = True
-    advance(150)    # drain pictures already in the queue
-    fresh, count = len(Textures.fresh), drawn["n"]
-    for _ in range(120):
-        emit("afterRendering()"); emit("frameSwapped()"); advance(20)
-    check("QML-only swaps keep the current image", len(Textures.fresh) == fresh and drawn["n"] >= count + 120)
-    check_fps("a connected but idle stream reads zero despite QML repaints", 0)
-    check("no timing sample on an idle stream",
-          all(props.get(key) == -1 for key in ("queueMs", "waitMs", "uploadMs", "submitMs", "swapMs")), props)
-    Car.paused = False
-    advance(2400)
-    check_fps("new video restores the live counter", 60, 1)
-
-
-def noswapsignal():
-    connected(); live(); advance(2400)
-    check("rendering continues without frameSwapped", "frameSwapped()" not in links and len(Textures.fresh) > 120)
-    check_strip("without frameSwapped", False)
-    if HAS_FPS: check_fps("without frameSwapped all counters remain hidden", (-1, -1, -1, -1, -1, -2))
-    check("no synthetic rate was published", not fps_writes, fps_writes[:6])
-
-
-def extprefix():
-    connected(); live(); advance(2600)
-    check("extension names are matched as whole tokens", Textures.extension_queries == 1
-          and not Textures.direct_draws and len(Textures.fresh) > 140 and "[transfer] unpack_rows=0" in the_log())
-    check_textures(856)
-    if HAS_FPS:
-        check("no direct transfers with only prefix matches", now_is("pairCount", "directFrames") == (2, 0), props)
-
-
-def direct():
-    connected(); live(); advance(2600)
-    check("warm-up uses packed pictures before the first padded direct upload",
-          Textures.extension_queries == 1 and len(Textures.direct_draws) > 50
-          and 18 <= Textures.direct_draws[0] <= 35, Textures.direct_draws[:5])
-    check_textures(856)
-    if HAS_FPS:
-        check("successful direct uploads reach the HUD", props.get("directFrames", 0) > 0 and props.get("pairCount") == 2, props)
-    Car.paused = True; advance(200)
-    check_last_picture()
-    count, pair = len(Textures.fresh), Textures.last_pair
-    for _ in range(20):
-        emit("afterRendering()"); emit("frameSwapped()"); advance(10)
-    check("idle redraws use the previous textures after returning the borrowed buffer",
-          not Decoder.client and len(Textures.fresh) == count and Textures.last_pair == pair, Decoder.client)
-    # Hold off the next render so a live offer must be cancelled on disconnect.
-    Textures.next_render = now + 500
-    Car.paused = False; advance(90)
-    check("a new decoder picture is pending without a render", bool(Decoder.client) and len(Textures.fresh) == count)
-    Car.unplug(); advance(1500)
-    check("disconnect releases all decoder buffers including the pending offer",
-          Decoder.freed == 1 and not Decoder.client and not any(Decoder.buffers.values()), Decoder.client)
-    first = len(Textures.direct_draws)
-    Car.connect()
-    check("reconnect resumes direct uploads from the new session",
-          until(lambda: len(Textures.direct_draws) >= first + 20, 6000))
-    Car.paused = True; advance(200)
-    check_last_picture()
-
-
-def directerror():
-    connected(); live(); advance(3200)
-    failure = Textures.failed
-    check("a direct subimage error retries the same Y and UV frame from packed storage",
-          failure is not None and len(Textures.fresh) > failure[0] and Textures.fresh[failure[0]][1] == failure[1]
-          and not Textures.error)
-    # One plane may have been modified. Reinitialize both on the failed
-    # target, without generating another pair or changing the rotation.
-    allocs = Textures.allocations
-    check("both planes of the damaged pair alone are reinitialized once",
-          failure is not None and len(allocs) == 6 and Textures.next_id == 15 and
-          allocs[4:] == [a for a in allocs[:4] if a[0] in Textures.fresh[failure[0]][0]], allocs)
-    check("the rest of the session stays packed with both original texture pairs",
-          failure is not None and len(Textures.fresh) > failure[0] + 100 and not Textures.direct_draws
-          and all(pair == ((11, 12), (13, 14))[i % 2] for i, (pair, _) in enumerate(Textures.fresh)),
-          (len(Textures.fresh), Textures.allocations))
-    if HAS_FPS:
-        check("failed direct uploads are excluded from the counter", now_is("pairCount", "directFrames") == (2, 0), props)
-    Car.paused = True; advance(200)
-    check_last_picture()
-    check("failed upload leaves no outstanding decoder buffer", not Decoder.client, Decoder.client)
-
-
-def directslow():
-    connected(); live(); advance(3200)
-    check("a slower direct trial is retired and packed uploads resume",
-          len(Textures.direct_draws) == 16 and len(Textures.fresh) > 160
-          and "enabled=0" in the_log(), Textures.direct_draws)
-    if HAS_FPS: check("slow path retires from the HUD", now_is("copyMs", "directFrames") == (0, 0), props)
-    Car.paused = True; advance(200)
-    check_last_picture()
-
-
-def tightpool():
-    connected(); live(); advance(2700)
-    check("one spare OMX output is not enough to borrow a buffer",
-          Textures.extension_queries == 1 and not Textures.direct_draws and len(Textures.fresh) > 140)
-    Car.paused = True; advance(200)
-    check_last_picture()
-
-
-def retryerror():
-    connected(); live(); advance(3000)
-    failed = Textures.failed
-    check("a second upload error cannot mix two frames",
-          failed and Textures.retry_failed and not Textures.error and
-          len(Textures.fresh) > failed[0] and Textures.fresh[failed[0]][1] == failed[1])
-    Car.paused = True; advance(200)
-    check_last_picture()
-
-
-def pair_trial(wanted):
-    connected(); live(); advance(4000)
-    pairs = [pair for pair, _ in Textures.fresh]
-    third = (15, 16)
-    check("a third pair was tested only after sustained slow uploads",
-          Textures.trial_started is not None and Textures.slow_uploads >= 12 and len(pairs) > 140, Textures.trial_started)
-    if STORY == "pairfail":
-        failure = Textures.failed
-        check("failed third allocation retries the same frame on the existing pairs",
-              failure is not None and len(pairs) > failure[0] and Textures.fresh[failure[0]][1] == failure[1]
-              and third not in pairs and not Textures.error)
-    else:
-        check("the trial actually drew from three pairs", third in pairs, pairs[:30])
-    expected = {(11, 12), (13, 14)} | ({third} if wanted == 3 else set())
-    check("the final rotation uses exactly %d pairs" % wanted,
-          len(pairs) >= 30 and all(set(pairs[i:i+wanted]) == expected for i in range(len(pairs)-30, len(pairs)-wanted+1)),
-          pairs[-12:])
-    if HAS_FPS:
-        check("Y and UV times and active pair count reflect the selected path",
-              now_is("yMs", "uvMs", "uploadMs", "pairCount", "directFrames") ==
-              ((2, 1, 3, 3, 0) if wanted == 3 else (8, 4, 12, 2, 0)), props)
-    Car.paused = True; advance(200)
-    check_last_picture()
-
-
-def pairfast(): pair_trial(3)
-def pairsame(): pair_trial(2)
-def pairfail(): pair_trial(2)
-
-
-def texturefallback():
-    connected(); live(); advance(1200)
-    failure = Textures.failed
-    check("out of memory on the second pair retries the same frame on the first pair",
-          failure is not None and len(Textures.fresh) > failure[0] and Textures.fresh[failure[0]] == ((11, 12), failure[1]))
-    check("the first pair keeps working with no further attempts to allocate the second",
-          len(Textures.fresh) > 60 and all(pair == (11, 12) for pair, _ in Textures.fresh)
-          and 3 <= len(Textures.allocations) <= 4 and Textures.next_id == 15, Textures.allocations[:8])
-    check("fallback is logged once", the_log().count("[screen] single texture pair fallback") == 1)
+    into = [a for a in drawn["into"][::2]]
+    check("the ways to draw are tried in turn, then one is kept", drawn["finished"] == 160 and the_log().count("[draw] from now on: ") == 1 and len(re.findall(r"\[draw\] (?:one texture|three in turn|three, waited for): 160 pictures", the_log())) == 3, (drawn["finished"], re.findall(r".*\[draw\].*", the_log())))
+    check("shared memory is tried out after that. It is no faster here, so it goes back to the other way, without a gap", "the graphics read it as they should, order 0" in the_log() and "shared memory: 160 pictures" in the_log() and not drawn["shared"] and len(Share.seen) > 100 and not Share.failed and os.path.exists(real(HOME + "data\\share-bad")), (len(Share.seen), Share.failed, re.findall(r".*\[shared\].*", the_log())))
+    check("three textures in turn: none is written that was used for the picture before", len(set(into)) == 3 and all(a != b for a, b in zip(into[-100:], into[-99:])), into[-10:])
+    check("anti-aliasing is off, and as a picture was drawn it stays so", props["samples"] == 0 and not os.path.exists(real(HOME + "data\\plain-try")), props)
 
 
 def small():
@@ -1365,16 +1043,9 @@ def small():
     Car.touch(9, (10, 244), (757, 723)); advance(3); press(3, 1); advance(200)
     check("touches count from the small picture's corner", Car.touches == [(1, 0, 0), (0, 747, 479)], Car.touches)
     check("the unit's player gets every picture of its own size", len(Car.sent) - Car.played < 2 and Car.player in ("waits", "reads"), (Car.played, len(Car.sent)))
-    check_textures(480)
-    advance(1200)
-    check_strip("748x480", False)
-    check_fps("the stock 480-row picture has no FPS counter", -1)
     Car.unplug(); advance(1500)
     check("the iPhone is pulled out: now the size is set", now_is("car", "size", "live") == (1, 2, 0) and picture_size() == Car.OURS and Decoder.freed == 1 and Car.says == [3], (props, Car.says))
     Car.connect(); check("and comes back with the full size, shown at once", until(lambda: props["pictureHeight"] == 856, 6000) and drawn["at"] == place_of(10, 56, 748, 856), props)
-    advance(200); check_textures(856)
-    check_strip("reconnection at 748x856", False)
-    check_fps("reconnection starts with a fresh sample window", -1)
 
 
 def ambiguous():
@@ -1383,6 +1054,30 @@ def ambiguous():
     check("ambiguous sticks left untouched", all(not os.listdir(real("\\" + m + "\\Northline-logs")) for m in ("UH10", "UH11")))
     os.rmdir(real("\\UH11\\Northline-logs")); advance(11000)
     check("one USB destination remains", os.path.isfile(real("\\UH10\\Northline-logs\\Run001\\view-0001.log")))
+
+
+def rate():
+    connected(); live(); advance(1300)
+    check("no rate overlay by default", not drawn.get("hole"), drawn)
+    press(6, 1); advance(1800)
+    check("counts decoded pictures actually drawn", 55 <= props.get("drawRate", -1) <= 61 and drawn.get("hole", (0,))[-1] == 38, props)
+    place(3); advance(400)
+    check("tile stops the counter", props["drawRate"] == -1, props)
+    press(6, 0); place(4); advance(1600)
+    check("stays off after reopening", props["drawRate"] == -1, props)
+
+
+def mapcamera():
+    map_on(60); advance(1200); live()
+    check("DIM active before parking", until(lambda: props["dim"] == 5, 3000), props)
+    advance(750); Car.menu(0); advance(350); place(3); advance(1500)
+    check("no request or stale image during parking with DIM", not full_requests and not props["pictureHeight"], props)
+    Car.menu(6)
+    check("pending return with DIM", until(lambda: len(full_requests) == 1, 5000), full_requests)
+    place(4); advance(1200)
+    check("both pictures resume without a second request", now_is("dim", "live", "pictureHeight") == (5, 2, 856) and len(full_requests) == 1, props)
+    press(4, 0); advance(800)
+    check("turning off DIM restores the cluster and keeps CarPlay", props["live"] == 2 and bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, props)
 
 
 def parking():
@@ -1402,21 +1097,249 @@ def parking():
     check("explicit stop cancels recovery", props["live"] == 0 and len(Car.says)==n, props)
 
 
+def camera_live():
+    connected(); live(); advance(600)       # let the worker observe the live full view
+    check("live full view before the interruption", now_is("layoutState", "car", "live") == (4, 2, 2)
+          and Car.stream and not full_requests, (props, full_requests))
+
+
+def camera_tile():
+    camera_live()
+    if STORY in ("cameralayout", "camerahome"):
+        place(3); advance(1500 if STORY == "camerahome" else 100)
+        Car.menu(0)
+    else:
+        Car.menu(0); advance(200); place(3)
+    advance(7500 if STORY == "cameralong" else 800)
+    if STORY == "camerarapid":
+        Car.menu(6); advance(200); Car.menu(0); advance(900)
+    check("camera keeps the screen, no premature restart or expansion",
+          Car.get(Car.STATUS) == 0 and layout[-1] == 3 and not Car.stream and Car.says == [3]
+          and not full_requests, (Car.says, full_requests))
+
+
+def camera():
+    camera_tile()
+    status = 2 if STORY == "cameramedia" else 6
+    released, decoded = now, Decoder.made
+    Car.menu(status)
+    check("one full view request only after the new stream produces a picture",
+          until(lambda: full_requests, 5000) and len(full_requests) == 1
+          and full_requests[0]["time"] > released and full_requests[0]["status"] == status
+          and full_requests[0]["layout"] == 3 and full_requests[0]["phone"] and full_requests[0]["stream"]
+          and full_requests[0]["decoded"] > decoded, full_requests)
+    advance(8000 if STORY == "camerareject" else 500)
+    check("no retry or self-grant while SysUI leaves the app in its tile", len(full_requests) == 1
+          and now_is("layoutState", "live") == (3, 2) and drawn.get("at") == place_of(8, 320, 748, 576)
+          and Car.says == [3, 3] and not Car.asked_menu, (full_requests, Car.says, props))
+    if STORY == "camerareject": return
+    drawn.pop("at", None); place(4); advance(500)
+    check("SysUI grant restores the whole 748x856 picture", drawn.get("at") == place_of(10, 56, 748, 856)
+          and drawn.get("part") == (1, 1) and now_is("live", "safeWidth", "pictureHeight") == (2, 748, 856) and Car.size == (748, 856), props)
+    way = [(600 - 10 * i, 500) for i in range(20)]
+    Car.touch(1, *way); advance(500)
+    check("a swipe reaches the resumed picture once, in full-view coordinates",
+          Car.touches == [(int(i < len(way) - 1), x - 10, y - 56) for i, (x, y) in enumerate(way)], Car.touches)
+    check("a tap works after recovery", tap(), Car.touches)
+    place(3); advance(1500)
+    check("manual Home after recovery stays Home", len(full_requests) == 1, full_requests)
+
+
+cameramedia = cameralayout = cameralong = camerarapid = camerareject = camera
+
+
+def cameraoverlay():
+    camera_live()
+    Car.menu(0); advance(200)
+    Car.touch(9, *[(600 - 10 * i, 500) for i in range(20)]); advance(300)
+    check("camera overlay still in layout 4 takes the swipe", layout[-1] == 4 and Car.get(Car.STATUS) == 0
+          and not Car.fingers and not Car.touches, Car.fingers)
+    decoded = Decoder.made
+    Car.menu(6); advance(3000)
+    check("no expansion or delayed camera swipe when already full",
+          Car.stream and Decoder.made > decoded and not full_requests and not Car.fingers and not Car.touches,
+          (full_requests, Car.fingers, Car.touches))
+    check("new touches work once the overlay closes", tap(), Car.touches)
+
+
+def cameraauto():
+    camera_tile()
+    Car.menu(6); place(4); advance(3000)
+    check("SysUI already returned to full view", Car.stream and not full_requests, full_requests)
+    place(3); advance(1500)
+    check("the earlier camera does not undo a later Home action", not full_requests, full_requests)
+
+
+def camerasilentlayout():
+    global layout
+    camera_live()
+    Car.menu(0); advance(8500)     # the normal layout polling timer has expired
+    layout = (8, 320, 748, 576, 8, 499, 3)    # SysUI sends no widget signals
+    advance(500)
+    check("no layout action while the camera owns the screen", not full_requests and props["layoutState"] == 4)
+    Car.menu(6); advance(3000)
+    check("a fresh layout read discovers the tile and requests full view once",
+          len(full_requests) == 1 and props["layoutState"] == 3 and full_requests[0]["layout"] == 3,
+          (full_requests, props))
+    layout = (10, 56, 748, 856, 10, 56, 4)
+    advance(1000)
+    check("an unsignalled SysUI grant is drawn at full size without another request",
+          len(full_requests) == 1 and props["layoutState"] == 4 and drawn.get("at") == place_of(10, 56, 748, 856),
+          (full_requests, drawn.get("at")))
+
+
+def camerachanging():
+    camera_tile()
+    emit("notifyWillSetWidgetState()"); Car.menu(6); advance(2200)
+    check("no full request in the middle of an HMI transaction", Car.stream and not full_requests, full_requests)
+    emit("notifyDidSetWidgetState()"); advance(600)
+    check("the settled tile gets a single request", len(full_requests) == 1, full_requests)
+
+
+def camerasecond():
+    camera_tile()
+    Car.menu(6); advance(2500)
+    check("first interruption gets one request", len(full_requests) == 1, full_requests)
+    place(4); advance(1000)
+    Car.menu(0); place(3); advance(2000)
+    check("no request during the second camera session", len(full_requests) == 1, full_requests)
+    Car.menu(6); advance(3000)
+    check("the second interruption gets its own request", len(full_requests) == 2, full_requests)
+
+
+def cameranoframe():
+    camera_tile()
+    decoded = Decoder.made
+    Car.paused = True
+    Car.menu(6); advance(6500)
+    check("stream flag alone cannot expand a stale picture",
+          Car.stream and Decoder.made == decoded and not full_requests, (Car.stream, full_requests))
+    Car.paused = False
+    advance(2000)
+    check("a late picture after the return window leaves the tile alone",
+          Decoder.made > decoded and not full_requests, full_requests)
+
+
+def camerahome():
+    camera_tile()
+    Car.menu(6); advance(4000)
+    check("Home before the camera keeps the resumed picture in its tile",
+          Car.stream and Car.says == [3, 3] and not full_requests, (Car.says, full_requests))
+
+
+def camerahomedismiss():
+    # Home is handled by SysUI. The app sees only the camera/menu and widget
+    # notifications, whose order relative to the first picture is not fixed.
+    camera_live()
+    Car.menu(0); advance(1100)
+    decoded = Decoder.made
+    if STORY == "camerahomelate":
+        emit("notifyWillSetWidgetState()")
+        Car.menu(6); advance(100)
+        emit("notifyDidSetWidgetState()")   # old full layout still reported
+        advance(1240)
+        check("fresh picture precedes the Home tile", Decoder.made > decoded and
+              props["layoutState"] == 4 and not full_requests, full_requests)
+        place(3)
+    else:
+        if STORY == "camerahomebounce":
+            place(3); place(4)              # temporary full layout under the camera
+        elif STORY == "camerahomereopen":
+            place(2); press(2, 0)          # QML onShownChanged
+            advance(150)
+        place(3)
+        if STORY in ("camerahomereopen", "camerahometap"):
+            advance(400); emit("fullScreenAsked()")    # QML opening timer or tile tap
+            advance(100)
+            if STORY == "camerahomereopen": press(2, 1)
+        advance(550)
+        check("Home does not cover the camera or restart its suspended stream",
+              not full_requests and Car.get(Car.STATUS) == 0 and not Car.stream, full_requests)
+        Car.menu(6)
+    advance(2000)
+    check("Home dismissing the camera restores once after a fresh picture",
+          len(full_requests) == 1 and full_requests[0]["layout"] == 3 and full_requests[0]["status"] == 6
+          and full_requests[0]["phone"] and full_requests[0]["stream"] and full_requests[0]["decoded"] > decoded,
+          full_requests)
+    place(4); advance(900)
+    check("the grant restores the full view and touch input",
+          drawn.get("at") == place_of(10, 56, 748, 856) and tap() and len(full_requests) == 1,
+          (drawn.get("at"), full_requests))
+
+
+camerahomelate = camerahomebounce = camerahomereopen = camerahometap = camerahomedismiss
+
+
+def camerahomeafter():
+    camera_live()
+    Car.menu(0); advance(1100); Car.menu(6); advance(2200)
+    check("camera has closed and full playback has settled", Car.stream and not full_requests)
+    place(3); advance(2000)
+    check("a subsequent normal Home stays in the tile", props["layoutState"] == 3 and not full_requests,
+          full_requests)
+    emit("fullScreenAsked()")
+    check("a later deliberate tile tap can still open full view",
+          len(full_requests) == 1 and full_requests[0]["layout"] == 3, full_requests)
+
+
+def cameraunplug():
+    camera_tile()
+    Car.unplug(); advance(1200); Car.menu(6); advance(1200)
+    check("unplug cancels recovery", props["car"] == 1 and not full_requests, (props, full_requests))
+    Car.connect(); advance(4000)
+    check("no pending expansion follows the next connection", Car.phone() and not full_requests, full_requests)
+
+
+def camerastop():
+    camera_tile()
+    if STORY == "cameraclosed": place(2)
+    else: press(2, 0)
+    advance(1000); Car.menu(6); advance(3000)
+    check("stopped or closed view stays inactive after camera release",
+          props["live"] == 0 and not Car.stream and not full_requests, (props, full_requests))
+
+
+cameraclosed = camerastop
+
+
+def cameracall():
+    camera_tile()
+    status = {"cameracall": 1, "camerapopup": 5, "cameraoff": 4, "cameranative": 3}[STORY]
+    Car.menu(status); advance(1500)
+    check("intervening menu is left alone", Car.get(Car.STATUS) == status and Car.says == [3]
+          and not full_requests, (Car.says, full_requests))
+    Car.menu(6); advance(4000)
+    check("a later normal screen cannot revive the old camera request", not full_requests, full_requests)
+
+
+camerapopup = cameraoff = cameranative = cameracall
+
+
+def cameraread():
+    camera_live()
+    Car.status_unavailable = True
+    advance(200); place(3); advance(600)
+    Car.status_unavailable = False
+    advance(3500)
+    check("an unreadable status is not evidence of camera status zero",
+          Car.status_failures > 0 and Car.get(Car.STATUS) == 6 and not full_requests,
+          (Car.status_failures, full_requests))
+
+
 def menu():
     connected()
     w32(Car.QUEUE + 8, 4, 0, 0); soon_done.append((now + 40, lambda: w32(Car.QUEUE + 8, 8, 0, 2))); soon_done.append((now + 90, lambda: w32(Car.QUEUE + 8, 0, 0, 0)))
     live(); advance(1000)
     for name, first, wait in (("the reversing camera", 0, 5000), ("a call", 1, 3000), ("a message over the picture", 5, 2000)):
         n = len(Car.says); Car.menu(first); advance(wait)
-        check(name + ": left alone", len(Car.says) == n and Car.get(0xC2ADC) == first, Car.says)
-        check("overlay hides the previous frame", props["live"] == 1 and props["pictureHeight"] == 0, props)
+        check(name + ": left alone", len(Car.says) == n and Car.get(Car.STATUS) == first, Car.says)
         Car.menu(6); given = len(Decoder.given); advance(4000)
         check("and after it the picture comes back", Car.says[n:] == [3] and len(Decoder.given) > given + 60 and Decoder.given[-1] in Car.sent[-3:], (Car.says[n:], len(Decoder.given) - given))
     Car.car_takes(0); advance(1500)
     check("the phone gives the screen back: the page is there again", props["live"] == 0 and Car.says[-1] == 3 and Decoder.freed == 4, (props, Car.says, Decoder.freed))
     advance(5000); check("and it stays", props["live"] == 0 and not Car.stream)
     live(); Car.menu(3); place(2); advance(1500)
-    check("the unit's own CarPlay view comes: nothing is said against it", Car.says[-1] == 3 and Car.get(0xC2ADC) == 3 and Car.stream, Car.says)
+    check("the unit's own CarPlay view comes: nothing is said against it", Car.says[-1] == 3 and Car.get(Car.STATUS) == 3 and Car.stream, Car.says)
     check("the menu was never asked to switch", not Car.asked_menu)
 
 
@@ -1450,7 +1373,7 @@ def gone():
 
 
 def stale():
-    connected(); Car.mem[0xD03BC] = 0; Car.menu(3); advance(2000)
+    connected(); Car.mem[Car.ASK_NOT] = 0; Car.menu(3); advance(2000)
     check("the unit's own CarPlay view has the picture", Car.stream and Car.asked_menu)
     n = len(Car.says); press(2, 1)
     check("the menu never said that it is gone: the picture is asked for anew, as it has no beginning", until(lambda: props["live"] == 2, 40000) and Car.says[n:] == [3, 6, 3], (props, Car.says))
@@ -1483,7 +1406,7 @@ def leave():
 
 
 def own():
-    connected(); Car.mem[0xD03BC] = 0; Car.menu(3); advance(3000)
+    connected(); Car.mem[Car.ASK_NOT] = 0; Car.menu(3); advance(3000)
     check("the unit's own CarPlay view asks for the large picture: its player gets none of it", Car.stream and len(Car.sent) > 50 and Car.played == 0 and Car.player == "waits", (len(Car.sent), Car.played, Car.player))
 
 
@@ -1535,7 +1458,7 @@ def broken():
 
 def early():
     begin = Car.begin
-    Car.begin = lambda: (begin(), Car.put(0xD0390, 2))          # the first iPhone is just connecting, and has not been told a size
+    Car.begin = lambda: (begin(), Car.put(Car.SESSION, 2))          # the first iPhone is just connecting, and has not been told a size
     start(); check("the full size is set at once, without a tap", picture_size() == Car.OURS, picture_size())
     Car.connect(); advance(1200); check("so the first iPhone after the unit's start has the full size", Car.size == (748, 856) and now_is("car", "size") == (2, 2), (Car.size, props))
     place(4); live()
@@ -1549,27 +1472,18 @@ def again():
     check("nothing was drawn without anti-aliasing at the last start: it is on, and stays so", props.get("samples") == 8 and os.path.exists(real(HOME + "data\\plain-try")), props)
     check("but only this once", not os.path.exists(real(HOME + "data\\full-try")))
     press(1, 1); advance(600); check("and a tap sets it", picture_size() == Car.OURS)
-    check("manual retry re-arms the guard", os.path.exists(real(HOME + "data\\full-try")))
+    check("manual retry re-arms guard", os.path.exists(real(HOME + "data\\full-try")))
     advance(12000); to = real("\\UH3\\Northline-logs\\Run001"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
 
 
 def tile():
-    connected(); live(); advance(1500)
-    if HAS_FPS: check_fps("the counter is active before leaving full view", 60, 1)
-    place(3); drawn.pop("at", None); n = len(Decoder.given); advance(3000)
-    check_strip("home tile", False)
-    check_fps("tile video clears the FPS sample", -1)
+    connected(); live(); advance(1000); place(3); drawn.pop("at", None); n = len(Decoder.given); advance(3000)
     check("on the home screen its lower part goes on, all over the tile and in the same scale", drawn.get("at") == place_of(8, 320, 748, 576) and abs(drawn["part"][1] - 576 / 856) < 1e-6 and now_is("live", "pictureHeight") == (2, 856), (drawn.get("at"), props))
     check("without a new beginning", Car.says == [3] and len(Decoder.given) > n + 150 and Decoder.freed == 0, (Car.says, len(Decoder.given) - n))
     fingers = len(Car.fingers); Car.touch(1, (300, 600), (300, 600)); advance(3); press(3, 1); advance(300)
     Car.touch(1, *[(300, 520 + 8 * i) for i in range(40)]); advance(500)
     check("no touch there is passed on: the unit turns its pages with them", len(Car.fingers) == fingers and not Car.touches, Car.touches)
-    place(4); advance(250)
-    check_strip("restored full view", False)
-    check_fps("the tile's swaps do not affect the next sample", -1)
-    advance(1500)
-    if HAS_FPS: check_fps("the counter restarts after returning to full view", 60, 1)
-    check("nor in full view later", len(Car.fingers) == fingers, Car.touches)
+    place(4); advance(1000); check("nor in full view later", len(Car.fingers) == fingers, Car.touches)
     check("full view has the full size, and touches", drawn["at"] == place_of(10, 56, 748, 856) and drawn["part"] == (1, 1) and tap() and Car.says == [3], (drawn["at"], Car.says))
     Car.menu(0); place(3); advance(2000); Car.menu(6); check("after the reversing camera it comes back in the tile too", until(lambda: Car.says == [3, 3], 5000), Car.says)
     place(2); advance(1500); check("closed, the car has its screen back", props["live"] == 0 and Car.says[-1] == 6 and Decoder.freed == 1, Car.says)
@@ -1580,6 +1494,17 @@ def tile():
 def smalltile():
     connected(first_size=False); live((10, 56 + 188, 748, 480)); place(3); drawn.pop("at", None); advance(1000)
     check("a picture of the car's own size is there as a whole", drawn.get("at") == place_of(8, 320, 748, 480) and drawn["part"] == (1, 1), drawn)
+
+
+def connecting():
+    connected(first_size=False); Car.unplug(); advance(1500); place(3); press(2, 1); n = len(Car.says)
+    Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); advance(2000)
+    check("an iPhone that is still connecting is not asked for its screen yet, and the page says that it is coming", len(Car.says) == n and now_is("car", "live") == (2, 1), (Car.says, props))
+    Car.put(Car.SESSION, 4); check("once it is connected, it is", until(lambda: props["live"] == 2, 6000) and Car.says[n:] == [3] and not Car.asked_menu, (Car.says, props))
+    Car.unplug(); advance(1500); Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); advance(1000); Car.unplug(); advance(1000)
+    check("unplugged meanwhile: nothing is asked", now_is("car", "live") == (1, 0) and Car.says[n:] == [3], (props, Car.says))
+    n = len(Car.says); Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); advance(7000)
+    check("one that never gets further is asked after five seconds", Car.says[n:n + 1] == [3], Car.says[n:])
 
 
 def rival():
@@ -1600,9 +1525,246 @@ def other():
     check("another DiPO.exe is not touched", now_is("car", "size", "live") == (-2, 0, 0) and not Car.written and not Car.says, (props, Car.written))
 
 
+def wrongplaces():
+    start(); place(4); advance(300); Car.connect(); press(1, 1); press(2, 1); advance(3000)
+    check("a DiPO.exe whose code does not use our places is not touched, though its sum is known", now_is("car", "size", "live") == (-2, 0, 0) and not Car.written and not Car.says and "it does not use %x" % Car.STREAM in the_log(), (props, Car.written))
+
+
 def closed():
     start(); place(4); press(1, 1); press(2, 1); advance(3000)
     check("no way in", props["car"] == -1 and not Car.written, props)
+
+
+def refused():
+    start(); place(4); press(1, 1); advance(600)
+    check("nothing can be written: said, and nothing more is tried", now_is("car", "size") == (-1, 0), props)
+    Car.connect(); advance(700); press(2, 1); advance(3000); check("not by Show CarPlay either", not Car.says and props["live"] == 0)
+
+
+def look_at(n):
+    """the driver display beside what ffmpeg made of picture n, blurred to 16 x 12 dots of brightness: tests/data/map.txt"""
+    at = Dim.shown(); s = Dim.screen(at); y = 40
+    def light(x0, y0): b = [s[4 * ((y + y0 + j) * 640 + x0 + i):][:3] for j in range(0, 32, 4) for i in range(0, 40, 4)]; return sum((29 * p[0] + 150 * p[1] + 77 * p[2]) / 256 for p in b) / len(b)
+    is_ = [light(x, r) for r in range(0, 384, 32) for x in range(0, 640, 40)]
+    want = [int(v) for v in open(os.path.join(ROOT, "vendor", "carplay-core", "tests", "data", "map.txt")).read().splitlines()[n].split()]
+    return max(abs(a - b) for a, b in zip(is_, want))
+
+
+def map_on(rate, way=0, paired=1, **more):
+    Dim.begin(); start(); place(4); advance(300); Dim.server(); advance(500)
+    check("off: nothing of the unit is touched for a map", not Dim.led and u32(Dim.SERVER + 0x1C) == Dim.LIB + 0x74540 and Dim.room_at == Dim.ROOM and now_is("dim", "dimRate") == (0, 0), props)
+    if way: press(5, way)
+    press(4, rate); advance(600)
+    check("on: it waits for the iPhone, and is in the library's server", now_is("dim", "dimRate") == (1, rate) and u32(Dim.SERVER + 0x1C) >= Dim.ROOM and u32(Dim.SERVER + 0x24) >= Dim.ROOM, props)
+    Dim.connect(paired, **more); Car.connect()
+    check("the code that was put there never left its own memory and the library's", not Dim.strayed, Dim.strayed[:5])
+    screen = Dim.told["displays"][-1]
+    check("the iPhone is told of a second screen, %d a second" % rate, len(Dim.told["displays"]) == 2 and (screen["widthPixels"], screen["heightPixels"], screen["maxFPS"], screen["features"]) == (640, 384, rate, 0), Dim.told)
+    check("with its safe area, inside it", (v := screen["viewAreas"][0]) and v["safeArea"]["originXPixels"] + v["safeArea"]["widthPixels"] <= 640 and v["safeArea"]["originYPixels"] + v["safeArea"]["heightPixels"] <= 384 and screen["initialViewArea"] == 0, screen)
+    check("and may ask for a map", Dim.told["extendedFeatures"] == ["altScreen", "viewAreas"] and Dim.features["enabledFeatures"] == ["altScreen", "viewAreas"], (Dim.told, Dim.features))
+    check("the stream it asks for has an answer, and the middle screen's is left to the library", Dim.answer.get("streams") == [{"type": 111, "dataPort": 7011}], Dim.answer)
+
+
+def map():
+    if NEW:
+        Dim.begin(); start(); place(4); Dim.server(); press(4, 60); advance(1500)
+        check("with the other DiPO.exe there is no map yet: said, and nothing is touched", now_is("dim") == (-3,) and Dim.room_at == Dim.ROOM and not Dim.led, props)
+        Car.connect(); advance(1500); live(); check("CarPlay itself goes on", props["live"] == 2); return
+    map_on(60, pictures=100); advance(1200); live()
+    check("the map is on the driver display", until(lambda: props["dim"] == 5, 3000) and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (props, hex(Dim.shown())))
+    until(lambda: Dim.given == 100, 9000); advance(400)
+    check("decoded on the processor: the last picture is on show, as ffmpeg has it", look_at(99) < 4, look_at(99))
+    edges = Dim.screen(Dim.shown()); check("above and below it is black", not any(edges[i] for i in range(0, 640 * 40 * 4, 4)) and not any(edges[i] for i in range(640 * 424 * 4, len(edges), 4)))
+    check("the car's own pictures were not drawn in", all(Dim.screen(a) == b"\x77" * (640 * 480 * 4) for a in Dim.CAR))
+    times = [t for t, a, _ in Dim.led if a == 0x220]
+    check("up to 60 are drawn a second, never two within the display's own time", len(times) > 60 and min(b - a for a, b in zip(times, times[1:])) >= 15, (len(times), min((b - a for a, b in zip(times, times[1:])), default=0)))
+    check("only the two addresses of the map's layer are written", {a for _, a, _ in Dim.led} == {0x220, 0x224}, {hex(a) for _, a, _ in Dim.led})
+    check("the iPhone is told once to show the map, and never asked for a whole picture", [c["type"] for c in Dim.commands] == ["showUI"], Dim.commands)
+    check("nothing of the library's is left behind or let go too often", all(v[1] >= 0 for v in Dim.things.values()))
+    check("the middle screen has its 60 a second all the while", re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (59|60) drawn", (advance(11000), the_log())[1]), the_log()[-900:])
+    check("the log says what the map takes", re.search(r"\[map\] a second: \d+ came, \d+ ready, \d+ drawn", the_log()), the_log()[-900:])
+    press(4, 0); advance(500)
+    check("off: the driver display is the car's again, as it was", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before and Dim.pieces == 0 and now_is("dim") == (0,), (hex(Dim.shown()), Dim.pieces, props))
+    check("CarPlay goes on", props["live"] == 2)
+
+
+def mapchip():
+    map_on(30, way=1); advance(1200)
+    check("decoded by the video chip instead", until(lambda: props["dim"] == 5, 4000) and Decoder.use == "used", props)
+    n = len(Dim.led); advance(2000); check("30 a second are drawn", 100 <= len(Dim.led) - n <= 130, len(Dim.led) - n)      # two addresses each
+    Dim.alive = False; Car.unplug(); advance(1000)
+    check("unplugged: the car has its display back", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before and now_is("dim") == (1,), props)
+    Dim.server(); advance(200); Dim.connect(); Car.connect(); check("the next connection has the map again", until(lambda: props["dim"] == 5, 6000), props)
+
+
+def mapkeys():
+    map_on(30, paired=0, pictures=20); advance(2500)
+    check("an iPhone with the older kind of key", props["dim"] == 5 and look_at(19) < 4, (props, look_at(19)))
+
+
+def mapslow():
+    map_on(30); advance(1200); live(); check("the map is there", until(lambda: props["dim"] == 5, 3000), props)
+    advance(4000); Decoder.delay = 25; then = now; behind = until(lambda: props["dim"] == -5, 3000); Decoder.delay = 0; advance(100)
+    check("the middle screen falls behind: the map goes, the car has its display back", behind and bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, props)
+    check("before any of the middle screen's pictures is lost", "a picture is lost" not in the_log() and Car.says == [3], (Car.says, now - then))
+    n = len(Dim.led); advance(3000); check("and it stays away, while CarPlay goes on", len(Dim.led) == n and now_is("dim", "live") == (-5, 2), props)
+    Decoder.delay = 25; until(lambda: "not decoded any more either" in the_log(), 1500); Decoder.delay = 0; advance(2000)
+    check("once more: it is not decoded any more either, and CarPlay goes on", "not decoded any more either" in the_log() and props["live"] == 2 and "a picture is lost" not in the_log(), the_log()[-600:])
+    Dim.alive = False; Car.unplug(); advance(1000); Dim.server(); advance(200); Dim.connect(); Car.connect(); advance(1200); press(2, 1)
+    check("the iPhone's next connection has it again", until(lambda: props["dim"] == 5, 6000), props)
+
+
+def mapother():
+    Dim.begin(); start(); place(4); Dim.server(); press(4, 30); advance(1500)
+    check("another DipoClient.dll is not touched", now_is("dim") == (-3,) and Dim.room_at == Dim.ROOM and u32(Dim.SERVER + 0x1C) == Dim.LIB + 0x74540, props)
+
+
+def mapdown():
+    [put(HOME + "data\\" + f) for f in ("dim-60", "map-try", "map-try-2")]; Dim.begin(); start(); place(4); Dim.server(); advance(1500)
+    check("the unit went down twice as the iPhone connected: the map is left off", now_is("dim") == (-1,) and Dim.room_at == Dim.ROOM and not os.path.exists(real(HOME + "data\\dim-60")), props)
+
+
+def lose():
+    """the app is behind by more than the ring has: the pictures in between are gone"""
+    at = Dim.ROOM + bytes(uc.mem_read(Dim.ROOM, 8192)).index(Dim.settings) + 512; w32(at, u32(at) + 0x200000)
+def lost_one(answers):
+    map_on(60); advance(1200); live(); until(lambda: props["dim"] == 5, 3000); advance(1500)
+    Dim.answers = answers; lose(); check("a picture of the map is gone: that is noticed", until(lambda: "a whole one is needed" in the_log(), 500), the_log()[-600:])
+def asked_for(): return [c for c in Dim.commands if c["type"] == "forceKeyFrame"]
+
+
+def mapback():
+    lost_one("map")
+    check("the map comes back, without a new connection", until(lambda: props["dim"] == 5, 4000) and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), props)
+    check("asked once, and for the map's screen", asked_for() == [{"type": "forceKeyFrame", "params": {"uuid": Dim.told["displays"][-1]["uuid"]}}] and "a whole picture came" in the_log(), Dim.commands)
+    check("the code that asks never left its own memory and the library's", not Dim.strayed, Dim.strayed[:5])
+    advance(1500); lose(); check("and a second time", until(lambda: len(asked_for()) == 2, 5000) and (advance(500), props["dim"])[1] == 5, (props, Dim.commands))
+    check("CarPlay goes on, and nothing is left behind", props["live"] == 2 and "a picture is lost" not in the_log() and not os.path.exists(real(HOME + "data\\key-try")), props)
+    lose(); advance(50); Dim.alive = False; Car.unplug(); n = len(asked_for()); advance(5000); check("an iPhone that is gone is not asked", len(asked_for()) == n, asked_for())
+
+
+def mapwrong():
+    lost_one("middle")
+    check("a picture of the middle screen comes instead: it says to connect again", until(lambda: props["dim"] == 2, 4000) and "of the middle screen instead" in the_log(), props)
+    advance(8000); check("it was asked once, and never again", len(asked_for()) == 1, len(asked_for()))
+    check("the car has its display back, and CarPlay goes on", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before and props["live"] == 2, props)
+
+
+def mapdeaf():
+    lost_one("nothing")
+    check("no whole picture comes: it says to connect again", until(lambda: props["dim"] == 2, 9000), props)
+    advance(8000); check("it was asked three times, and no more", len(asked_for()) == 3 and props["live"] == 2, len(asked_for()))
+    Dim.answers = "map"; Dim.alive = False; Car.unplug(); advance(1000); Dim.server(); advance(200); Dim.connect(); Car.connect()
+    check("the next connection has the map again", until(lambda: props["dim"] == 5, 6000), props)
+
+
+def maptaken():
+    map_on(30); advance(1200); until(lambda: props["dim"] == 5, 3000); advance(500)
+    slowest = 0
+    for i in range(130):
+        w32(Dim.DU + 0x220, *Dim.CAR); then = now
+        while Dim.shown() in Dim.CAR and now - then < 500: advance(5)
+        slowest = max(slowest, now - then); advance(150)
+    check("the car takes its layer back, again and again: each time it is ours within a moment", slowest <= 20 and props["dim"] == 5, slowest)
+    check("which the log says, but not every time", 5 <= len(re.findall("the car has set the layer up again", the_log())) <= 12, len(re.findall("the car has set the layer up again", the_log())))
+    check("the car's own pictures were not drawn in", all(Dim.screen(a) == b"\x77" * (640 * 480 * 4) for a in Dim.CAR))
+    Car.put(0xD03B0, 0x206000); Car.put(0x206008, 1); advance(300); check("the iPhone guides a route", now_is("route") == (1,), props)
+    Car.put(0x206008, 2); advance(300); check("the car's own navigation has taken over", now_is("route") == (2,) and "guided by the car's own navigation" in the_log(), props)
+    press(4, 0); advance(500); check("off: the display is as it was", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, hex(Dim.shown()))
+
+
+def maptries():
+    put(HOME + "data\\key-try"); put(HOME + "data\\dim-60"); Dim.begin(); start(); place(4); Dim.server(); advance(1000)
+    check("the last start ended while it asked for a whole picture: noted, so it does not ask", os.path.exists(real(HOME + "data\\key-bad")) and not os.path.exists(real(HOME + "data\\key-try")))
+    check("it is remembered from the last start", now_is("dim", "dimRate") == (1, 60) and u32(Dim.SERVER + 0x1C) >= Dim.ROOM, props)
+    for _ in range(5):
+        if len(Dim.info()["displays"]) < 2: break
+        advance(6000)
+    check("an iPhone that never gets connected with it: turned off by itself", now_is("dim") == (-1,) and len(Dim.info()["displays"]) == 1, props)
+
+
+marks = lambda: sorted(f for f in os.listdir(real(HOME + "data")) if f.startswith("share"))
+good_rows = lambda: all(row in {bytes((7 * i + k) % 251 for i in range(748)) for k in range(251)} for row in rows)
+def end_it(): timers.clear(); threads.append(gui); gui.wake, gui.then = now, lambda: 0; advance(3000)
+
+
+def share():
+    connected(); live(); advance(16000)
+    check("without handing over it is faster, so it stays", drawn["shared"] and re.search(r"shared memory: 0\.\d ms for each picture, it was \d\.\d: used from now on", the_log()) and marks() == ["share-good"], (marks(), re.findall(r".*\[(?:shared|draw)\].*", the_log())))
+    n, t = len(drawn["into"]), drawn["n"]; late.clear(); advance(3000)
+    check("nothing is handed over any more, and every picture is drawn at once", len(drawn["into"]) == n and drawn["n"] - t > 170 and max(late) < 1, (len(drawn["into"]) - n, drawn["n"] - t))
+    check("each picture is whole, and none is written that the graphics may still read", good_rows() and not Share.failed and len(Share.seen) > 300, (len(Share.seen), Share.failed[:5]))
+    place(3); advance(1500); check("in the tile too", drawn["shared"] and drawn["at"] == place_of(8, 320, 748, 576), drawn)
+    Car.unplug(); advance(1500); Car.connect(); place(4); check("and with the next connection", until(lambda: props["live"] == 2, 9000) and (advance(500), drawn["shared"])[1], props)
+    end_it(); check("the app ends: all of it goes back to the unit", not Share.pieces and not Share.images and marks() == ["share-good"] and "exit 0" in the_log(), (Share.pieces, Share.images, marks()))
+
+
+def shareknown():
+    put(HOME + "data\\share-good"); connected(first_size=False); live((10, 56 + 188, 748, 480)); advance(1000)
+    check("known to be good: used from the first moment, with red and blue as these graphics have them, for the small picture too", drawn["shared"] and len(drawn.get("into", [])) < 9 and "order 1" in the_log() and good_rows(), re.findall(r".*\[shared\].*", the_log()))
+    advance(2000); check("no trying out in turn", "finished" not in drawn and marks() == ["share-good"] and not Share.failed, (drawn, marks()))
+
+
+def shareother():
+    connected(); live(); advance(12000)
+    check("graphics that read it in another way: found out before anything of it is seen, and it goes on as before", not drawn["shared"] and not Share.seen and not Share.pieces and "dots are wrong" in the_log() and drawn["n"] > 600, re.findall(r".*\[shared\].*", the_log()))
+
+
+def sharedown():
+    [put(HOME + "data\\" + f) for f in ("share-good", "share-try")]; connected(); live(); advance(9000)
+    check("the last start ended with it: not used this time", not Share.seen and not drawn["shared"] and marks() == ["share-good", "share-try-2"], marks())
+
+
+def sharetwice():
+    [put(HOME + "data\\" + f) for f in ("share-good", "share-try", "share-try-2")]; connected(); live(); advance(9000)
+    check("twice: never again", not Share.seen and "share-bad" in marks() and "share-try" not in marks() and "share-try-2" not in marks(), marks())
+
+
+def direct():
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000); seen = lambda: Share.seen[-1] < Share.AT
+    check("shared memory is known to be good: after it come the decoder's own buffers, once one was read as it should be", drawn["shared"] and seen() and "read as they should be, used from now on" in the_log() and "direct-good" in os.listdir(real(HOME + "data")), re.findall(r".*\[shared\].*", the_log()))
+    w, n, t = work["written"], len(Decoder.given), drawn["n"]; late.clear(); advance(4000); w, n = (work["written"] - w) / (len(Decoder.given) - n), len(Decoder.given) - n
+    check("nothing is copied any more, and every picture is drawn at once", w < 60000 and n > 230 and drawn["n"] - t > 230 and max(late) < 1, (w, n, drawn["n"] - t, max(late)))
+    ages = [int(x) for x in re.findall(r"a picture is decoded (\d+) ms after it came", the_log())]
+    check("the decoder keeps no picture back until the next one comes", "as they are decoded: 0, it was 1" in the_log() and ages and max(ages) < 10, ages)
+    check("each picture is whole; the decoder never gets a buffer that is on the screen or was until just now", good_rows() and not Share.failed, Share.failed[:5])
+    place(3); advance(1500); check("in the tile too", seen() and drawn["at"] == place_of(8, 320, 748, 576), drawn["at"])
+    place(2); advance(3000); check("off the screen: the graphics let go of the buffers before they are gone", Decoder.freed == 1 and not [a for a in Share.images.values() if a < Share.AT], Share.images)
+    check("the mark for bad ends is gone", "direct-try" not in marks(), marks())
+    place(4); check("back again: the new decoder's buffers", until(lambda: props["live"] == 2, 6000) and (advance(2500), seen())[1] and the_log().count("read as they should be") == 2, re.findall(r".*\[shared\].*", the_log()))
+    check("and no mark while it is used again: the power may go at any time", "direct-try" not in marks(), marks())
+    Car.unplug(); advance(2000); Car.connect(); check("and after the iPhone was unplugged", until(lambda: props["live"] == 2, 9000) and (advance(3500), seen())[1], props)
+    for _ in range(3): Car.menu(0); advance(1500); Car.menu(6); advance(4000)
+    check("and after the camera, three times", props["live"] == 2 and good_rows() and not Share.failed, (props, Share.failed[:5]))
+    end_it(); check("the app ends while it is so: all is given back", not Share.pieces and not Share.images and "exit 0" in the_log() and marks() == ["share-good"] and "direct-try" not in os.listdir(real(HOME + "data")), (Share.pieces, Share.images))
+
+
+def directother():
+    put(HOME + "data\\share-good"); connected(); live(); advance(6000)
+    check("graphics that cannot read the decoder's own buffers: found out unseen, and shared memory stays", drawn["shared"] and min(Share.seen) >= Share.AT and "own buffers: not used" in the_log() and all(a >= Share.AT for a in Share.images.values()) and good_rows() and not Share.failed, re.findall(r".*\[shared\].*", the_log()))
+
+
+def directfew():
+    put(HOME + "data\\share-good"); connected(); live(); advance(6000)
+    check("a decoder that gives no more buffers: shared memory stays", drawn["shared"] and min(Share.seen) >= Share.AT and "no more than 6 buffers can be had" in the_log() and drawn["n"] > 300, re.findall(r".*\[(?:shared|video)\].*", the_log())[:9])
+
+
+def directstart():
+    [put(HOME + "data\\" + f) for f in ("share-good", "direct-try")]; connected(); live(); advance(6000)
+    check("the last start ended with the decoder's own buffers: this one goes without them, but with shared memory", drawn["shared"] and min(Share.seen) >= Share.AT and "direct-try-2" in os.listdir(real(HOME + "data")) and Decoder.ports[1][4] == 6, os.listdir(real(HOME + "data")))
+
+
+def sorting():
+    connected(); live(); advance(5000); ages = [int(x) for x in re.findall(r"a picture is decoded (\d+) ms after it came", the_log())]
+    check("a decoder that insists on sorting: pictures all the same, each a picture later", drawn["n"] > 200 and "as they are decoded: 80001019" in the_log() and ages and min(ages) >= 10, (drawn["n"], ages))
+
+
+def early4():
+    put(HOME + "data\\dim-60"); put(HOME + "data\\dim-chip"); put(HOME + "data\\map-try"); Dim.begin(); start(); place(3); press(2, 1); advance(500); Dim.server(); advance(500)
+    Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); Dim.connect(); advance(400); Car.put(Car.SESSION, 4); then = now
+    until(lambda: 3 in Car.says, 4000); check("an iPhone that has just connected is asked a second later: at once, the unit's own CarPlay page came", 950 <= now - then <= 1200, now - then)
+    check("the choice of the video chip from 0.3.0 does not count any more", until(lambda: props["dim"] == 5, 5000) and "decoding on the processor" in the_log(), props)
+    end_it(); check("an orderly end is not taken for one that the map has caused", not [f for f in os.listdir(real(HOME + "data")) if f.startswith(("map-try", "key-try"))], os.listdir(real(HOME + "data")))
 
 
 def speed():
@@ -1619,6 +1781,8 @@ def speed():
 
     uc.hook_add(UC_HOOK_BLOCK, code, begin=base, end=base + 0xFFFFFF)       # before anything runs: what is translated already is not counted
     uc.hook_add(UC_HOOK_MEM_WRITE, write, begin=HEAP, end=HEAP + HEAP_SIZE - 1)
+    uc.hook_add(UC_HOOK_MEM_WRITE, write, begin=Share.AT, end=Share.AT + Share.SIZE - 1)
+    put(HOME + "data\\share-good")                          # as it is from the second start on
     start(); place(4); advance(3000); measure("waiting", 4000)
     Car.connect(); advance(1200); live(); measure("first pictures", 500)      # these are copied in both ways in turn, later ones only in the unit's, as time stands still here
     advance(3000); measure("full view", 2000)
@@ -1626,19 +1790,11 @@ def speed():
     place(2); advance(4000); measure("closed", 4000)
 
 
-
-def refused():
-    start(); place(4); press(1, 1); advance(600)
-    check("nothing can be written: said, and nothing more is tried", now_is("car", "size") == (-1, 0), props)
-    Car.connect(); advance(700); press(2, 1); advance(3000); check("not by Show CarPlay either", not Car.says and props["live"] == 0)
-
-
-print("----", STORY)
+print("----", CASE)
 globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
-if STORY == "texturefallback": errors = [x for x in errors if "[screen] single texture pair fallback" not in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused") or not errors, errors)
+check("no errors in the log but those expected", STORY in ("mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)

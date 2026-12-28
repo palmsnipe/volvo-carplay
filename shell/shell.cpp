@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline on 2026-12-27. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.2.0 on 2026-12-27. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -54,6 +54,9 @@ static const unsigned shell_data[] = {
   0
 };
 
+extern "C" int carplay_allow_full_request(void);
+extern "C" int carplay_camera_ready(void);
+extern "C" int carplay_camera_consume(void);
 class ViewShell;
 static void shell_static_metacall(QObject *o, QMetaObject::Call c, int id, void **a);
 static QMetaObject shell_meta = { { 0 /* QObject's, set at start */, &shell_strings, shell_data, shell_static_metacall, 0, 0 } };
@@ -143,42 +146,17 @@ public:
     watch();
   }
 
-  /* Both paths run on the GUI thread. Request once per published picture,
-   * even if a queued notification arrives after the timer. */
-  void requestLatest(bool fromTimer)
-  {
-    if (!shown || !allowed) return;
-    unsigned generation = video_buffered();
-    if (seen != generation) {
-      seen = generation;
-      ++pictureRequests;
-      if (fromTimer) ++rescued;
-      screen_requested();
-      view->quickWindow()->update();
-    }
-  }
-
+  /* A picture of the phone has been decoded: reason to draw the window again. In the window's thread. The mark goes first, so that a
+   * picture which comes during this gives a signal of its own. */
   void onPicture()
   {
-    unsigned sent = __atomic_exchange_n(&coming, 0u, __ATOMIC_ACQ_REL);
-    if (sent && counting) {
-      unsigned delay = GetTickCount() - sent;
-      if (delay < 2500) {
-        queueTotal += delay; ++queueCount;
-        if (delay > queueMax) queueMax = delay;
-      }
-    }
-    requestLatest(false);
+    __atomic_store_n(&coming, 0, __ATOMIC_SEQ_CST);
+    if (shown && allowed && seen != video_pictures) { seen = video_pictures; view->quickWindow()->update(); }
   }
 
-  /* Only delivery of the actual signal may clear its pending timestamp. */
-  void came() {
-    unsigned empty = 0, t = GetTickCount();
-    if (__atomic_compare_exchange_n(&coming, &empty, t ? t : 1u, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
-      QMetaObject::activate(this, &shell_meta, 0, 0);
-  }
+  /* On the decoder's thread. One signal at a time is on its way: where the window is slower than the phone, it draws the newest picture. */
+  void came() { if (!__atomic_exchange_n(&coming, 1, __ATOMIC_SEQ_CST)) QMetaObject::activate(this, &shell_meta, 0, 0); }
 
-  /* Direct on the render thread. Keep the file operation and Qt objects on the GUI thread. */
   void onFrame() {
     screen_swapped();
     __atomic_add_fetch(&frames, 1u, __ATOMIC_RELAXED);
@@ -187,8 +165,28 @@ public:
 
   void onFull()
   {
+    if (!carplay_allow_full_request()) return;           /* opening timer or tile tap underneath a camera */
     LOG("[view] full screen asked for");
     if (sysui) sysui->requestFullScreenView();
+  }
+
+  void resumeAfterCamera()
+  {
+    if (!sysui || changing || !carplay_camera_ready()) return;
+    /* A long camera session can outlast the normal six-second layout watch.
+     * Refresh before deciding and let a Home transition settle. Never raise
+     * a closed app, retry a declined request or force a window activation. */
+    applyLayout();
+    if (changing || !carplay_camera_consume()) return;
+    if (!allowed || !shown || carplay_link != LINK_PHONE || carplay_live != LIVE_YES ||
+        carplay_w != FULL_W || carplay_h != FULL_H) return;
+    if (last.layoutState == 4) {
+      view->quickWindow()->update();
+    } else if (last.layoutState == 3 && last.width > 0 && last.height > 0) {
+      LOG("[view] camera ended, video resumed in tile: requesting full view once");
+      sysui->requestFullScreenView();
+      watch();                                         /* a grant may also arrive without a widget signal */
+    }
   }
 
   /* command(int what, int value) of main.qml */
@@ -200,22 +198,16 @@ public:
     if (what == 1) carplay_resize();
     else if (what == 2) carplay_show(v);
     else if (what == 3) carplay_press();
-    else if (what == 4) {
-      overlay = v != 0;
-      screen_fps_corner(overlay && counting);
-    }
+    else if (what == 4) dim_map(v);
+    else if (what == 5) dim_way(v);
+    else if (what == 6) { showRate = v != 0; updateBadge(); }
   }
 
   /* the QML is there: show the window if the unit already gave the app its place */
-  bool swapConnected = false;
   void start()
   {
     loaded = true;
-    /* Opt in only on a page with the badge and a working swap callback. */
-    hasCounter = swapConnected && root() && root()->setProperty("inputFps", QVariant(-1))
-                 && root()->setProperty("videoFps", QVariant(-1));
-    /* The existing GUI timer also covers delayed queued notifications. */
-    beat = startTimer(video_came ? 20 : 10, Qt::CoarseTimer);
+    beat = startTimer(10, Qt::CoarseTimer);
     if (!sysui) {                                      /* no way to ask the unit: just show it */
       last.x = 10; last.y = 56; last.width = 748; last.height = 856; last.layoutState = 4;
       place(last);
@@ -257,21 +249,27 @@ public:
   /* the phone's picture: in its own size in full view; in the tile on the home screen its lower part, as wide as that: there are the dock, and in a
    * map the car and the time of arrival. The iPhone has only one
    * size for each connection, and the car's CarPlay program cannot tell it another one meanwhile */
+  // Northline samples only fresh center-display frames. No extra drawing when off.
+  bool showRate = false, badge = false;
+  unsigned rateAt = 0, rateStart = 0;
+  void updateBadge()
+  {
+    bool active = showRate && allowed && shown && last.layoutState == 4 && carplay_h == FULL_H;
+    if (active == badge) return;
+    badge = active;
+    screen_hole(FULL_X + FULL_W - 48, FULL_Y + 48, active ? 38 : 0);
+    rateAt = GetTickCount();
+    rateStart = screen_drawn;
+    set("drawRate", -1);
+  }
+
   void show()
   {
     bool full = last.layoutState == 4;
     bool there = carplay_place(full ? PLACE_FULL : open() ? PLACE_TILE : PLACE_NONE, last.x, last.y, last.width, last.height);
     shown = there ? carplay_w * 4096 + carplay_h : 0;
-    updateProperty("live", carplay_live, lastLive);
-    set("pictureWidth", shown ? carplay_w : 0);
-    set("pictureHeight", shown ? carplay_h : 0);
-    bool counter = hasCounter && full && there && last.x == FULL_X && last.y == FULL_Y
-                   && last.width == FULL_W && last.height == FULL_H && carplay_w == FULL_W && carplay_h == FULL_H;
-    if (counter != counting) {
-      counting = counter;
-      screen_fps_corner(counter && overlay);
-      startSample();
-    }
+    updateBadge();
+    set("live", carplay_live); set("pictureHeight", shown ? carplay_h : 0);
     view->quickWindow()->update();
   }
 
@@ -293,65 +291,17 @@ protected:
   }
 
 private:
-  void updateProperty(const char *name, int value, int &saved)
+  /* a hundred times a second: whether what is shown has changed. Five times a second: how things stand. The phone's
+   * pictures do not wait for this: see onPicture */
+  // These properties are controlled only by the core. Avoid allocating Qt values
+  // and waking up the page for the same state over and over, including when hidden.
+  int published[6] = {-99, -99, -99, -99, -99, -99};
+  void publish(int i, const char *key, int v)
   {
-    if (value != saved && root()) { set(name, value); saved = value; }
-  }
-
-  static int meanMs(unsigned total, unsigned count)
-  {
-    return count ? (int)((total + count / 2) / count) : -1;
-  }
-
-  /* Read all stages first, then update QML. These are rates over one common
-   * interval, not identities of individual frames. GUI requests can coalesce. */
-  void readSample(unsigned now, unsigned elapsed)
-  {
-    static const char *const names[6] = { "inputFps", "decodeFps", "bufferFps", "requestFps", "drawFps", "videoFps" };
-    const unsigned totals[6] = { carplay_inputs(), video_decoded(), video_buffered(), pictureRequests,
-                                 screen_fresh_draws(), screen_fresh_swaps() };
-    unsigned stalls = carplay_queue_stalls();
-    screen_timing s;
-    screen_read_timing(&s);
-    sampleTime = now;
-    for (int i = 0; i < 6; ++i) {
-      unsigned delta = totals[i] - sampleFrames[i];
-      sampleFrames[i] = totals[i];
-      int rate = elapsed ? (int)((delta * 1000u + elapsed / 2) / elapsed) : -1;
-      updateProperty(names[i], rate, lastFps[i]);
+    if (v != published[i] && root()) {
+      published[i] = v;
+      set(key, v);
     }
-    updateProperty("queueBlocked", elapsed && stalls != sampleStalls, lastBlocked);
-    static const char *const timingNames[5] = { "queueMs", "waitMs", "uploadMs", "submitMs", "swapMs" };
-    const int ms[5] = { meanMs(queueTotal, queueCount), meanMs(s.wait, s.waits),
-                        meanMs(s.upload, s.swaps), meanMs(s.submit, s.swaps), meanMs(s.swap, s.swaps) };
-    for (int i = 0; i < 5; ++i)
-      updateProperty(timingNames[i], elapsed ? ms[i] : -1, lastMs[i]);
-    static const char *const transferNames[5] = { "ageMs", "copyMs", "yMs", "uvMs", "pairCount" };
-    const int path[5] = { meanMs(s.age, s.swaps), meanMs(s.copy, s.copies), meanMs(s.y, s.swaps),
-                          meanMs(s.uv, s.swaps), s.swaps ? (int)s.pairs : -1 };
-    for (int i = 0; i < 5; ++i)
-      updateProperty(transferNames[i], elapsed ? path[i] : -1, lastTransfer[i]);
-    updateProperty("directFrames", elapsed ? (int)s.direct : 0, lastDirect);
-    if (elapsed) {
-      LOGD("[transfer] age=%d copy=%d y=%d uv=%d pairs=%d direct=%u packed=%u",
-           path[0], path[1], path[2], path[3], path[4], s.direct, s.copies);
-      LOGD("[pipeline] span=%u in=%d dec=%d buf=%d ui=%d gl=%d fps=%d stalls=%u timer=%u",
-           elapsed, lastFps[0], lastFps[1], lastFps[2], lastFps[3], lastFps[4], lastFps[5], stalls - sampleStalls, rescued);
-      LOGD("[timing] queue=%d peak=%u beatmax=%u wait=%d upload=%d submit=%d swap=%d signals=%u waits=%u swaps=%u",
-           ms[0], queueMax, maxBeatGap, ms[1], ms[2], ms[3], ms[4], queueCount, s.waits, s.swaps);
-    }
-    queueCount = queueTotal = queueMax = rescued = maxBeatGap = 0;
-    lastBeat = now;
-    sampleStalls = stalls;
-  }
-
-  void startSample() { readSample(GetTickCount(), 0); }
-
-  void sampleFps()
-  {
-    unsigned now = GetTickCount(), elapsed = now - sampleTime;
-    if (elapsed < 1000) return;
-    readSample(now, elapsed > 2500 ? 0 : elapsed);     // resume after a long stall
   }
 
   void onBeat()
@@ -362,17 +312,20 @@ private:
       if (plain) DeleteFileW(plain_mark);
     }
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
-    if (counting) {
-      unsigned now = GetTickCount(), gap = now - lastBeat;
-      if (gap > maxBeatGap) maxBeatGap = gap;
-      lastBeat = now;
+    if (!video_came) onPicture();                      /* only where its signal could not be connected */
+    if (beats++ % 20) return;
+    resumeAfterCamera();
+    if (badge) {
+      unsigned now = GetTickCount(), dt = now - rateAt;
+      if (dt >= 1000) {
+        unsigned drawn = screen_drawn;
+        set("drawRate", dt > 3000 ? -1 : (int)(((drawn - rateStart) * 1000u + dt / 2) / dt));
+        rateStart = drawn;
+        rateAt = now;
+      }
     }
-    requestLatest(true);
-    if (beats++ % (video_came ? 10u : 20u)) return;
-    if (counting) sampleFps();
-    updateProperty("car", carplay_link, lastCar);
-    updateProperty("size", carplay_size, lastSize);
-    updateProperty("live", carplay_live, lastLive);
+    publish(0, "car", carplay_link); publish(1, "size", carplay_size); set("live", carplay_live);
+    publish(2, "dim", dim_state); publish(3, "dimRate", dim_rate); publish(4, "dimChip", dim_chip); publish(5, "route", carplay_route);
   }
 
   void watch()
@@ -385,6 +338,7 @@ private:
   {
     if (on == allowed || (on && !loaded)) return;
     allowed = on;
+    updateBadge();
     LOG("[view] window %s", on ? "shown" : "hidden");
     if (!on) { view->window()->hide(); return; }
     if (plain && !frameCount()) {
@@ -398,19 +352,12 @@ private:
   QIVIBuiltInSystemUI *sysui;
   int timer, ticks;
   bool changing, allowed, loaded;
-  unsigned frames, blank;
   bool firstReported = false;
-  bool hasCounter = false, counting = false, overlay = false;
-  unsigned sampleTime = 0, sampleFrames[6] = {}, pictureRequests = 0, sampleStalls = 0;
-  unsigned lastBeat = 0, maxBeatGap = 0, rescued = 0, queueCount = 0, queueTotal = 0, queueMax = 0;
-  int lastMs[5] = { -1, -1, -1, -1, -1 };
-  int lastTransfer[5] = { -1, -1, -1, -1, -1 }, lastDirect = -1;
-  int lastFps[6] = { -1, -1, -1, -1, -1, -1 }, lastBlocked = -1;
-  int lastCar = -99, lastSize = -99, lastLive = -99;
+  unsigned frames, blank;
   int beat;                                            /* the timer of onBeat */
   int described;                                       /* the tile: 0 to be given, 1 name and picture, 2 empty */
   unsigned beats, seen;
-  unsigned coming = 0;                                 /* timestamp of outstanding notification, 0 if none */
+  int coming = 0;                                      /* 1: the signal of a new picture is on its way to onPicture */
   int shown;                                           /* the size of the picture that is on the screen, 0: none */
   SystemUI_LayoutInfo last;
 };
@@ -473,7 +420,7 @@ ViewShell *shell_start(QQuickView *view)
   ViewShell *shell = new (ihu_alloc(sizeof(ViewShell) + 64)) ViewShell(view, sysui);
   the_shell = shell;
   if (link_signal(shell, "2came()", shell, "1onPicture()", "a new picture", Qt::QueuedConnection)) video_came = picture_came;      /* queued: from the decoder's thread to the window's */
-  shell->swapConnected = link_signal(view->object(), "2frameSwapped()", shell, "1onFrame()", "frameSwapped", Qt::DirectConnection);
+  link_signal(view->object(), "2frameSwapped()", shell, "1onFrame()", "frameSwapped");
   if (screen_start()) link_signal(view->object(), "2afterRendering()", shell, "1onDraw()", "afterRendering", Qt::DirectConnection);
   if (sysui) {
     link_signal(sysui->object(), "2notifyWillSetWidgetState()", shell, "1onWill()", "notifyWillSetWidgetState");
