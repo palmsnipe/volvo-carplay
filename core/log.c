@@ -1,7 +1,8 @@
-// Modified by palmsnipe for Northline on 2026-12-27. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline on 2026-12-28. See NOTICE.txt and README.md.
 /* log.c - the log. A line goes into memory and a thread takes it to the disk five times a second, so writing one costs no time
  * where it is written. Every run has a file of its own in data\out, and only the last ones are kept. Nothing private belongs into a line.
  * From SensusMirror. */
+#include "benchmark.h"
 #include "internal.h"
 
 #define ROOM (512 * 1024u)
@@ -83,36 +84,85 @@ static DWORD log_thread(void *unused)
 {
   (void)unused;
   touch_stack(6);
-  for (;; WaitForSingleObject(wake, 200)) to_disk();
+  for (;; WaitForSingleObject(wake, 200)) { to_disk(); bench_flush(); }
   return 0;
 }
 
 /* palmsnipe, 2026-12-27. Opt in with a folder on a single numeric UH mount.
  * A new directory protects logs from previous sessions, even after reinstall. */
-static void to_stick(const wchar_t *folder, const wchar_t *from)
+static int usb_state, write_error;
+int usb_result(void) { return __atomic_load_n(&usb_state, __ATOMIC_ACQUIRE); }
+static void usb_status(int state) { __atomic_store_n(&usb_state, state, __ATOMIC_RELEASE); }
+
+static int to_stick(const wchar_t *folder, const wchar_t *from)
 {
   static BYTE piece[16384];
   wchar_t path[340];
   DWORD n, put;
   wsprintfW(path, L"%s\\%s", folder, from + ihu_wcslen(g_out) + 1);
   HANDLE a = CreateFileW(from, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-  if (a == INVALID_HANDLE_VALUE) return;
+  if (a == INVALID_HANDLE_VALUE) return 0;
+  int ok = 0;
   HANDLE b = CreateFileW(path, GENERIC_WRITE, 0, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   if (b != INVALID_HANDLE_VALUE) {
     DWORD size = SetFilePointer(b, 0, 0, 2);
-    if (size < 0x80000000u && SetFilePointer(a, (LONG)size, 0, 0) == size) {
-      while (ReadFile(a, piece, sizeof piece, &n, 0) && n && WriteFile(b, piece, n, &put, 0) && put == n) ;
-      FlushFileBuffers(b);
+    DWORD target = GetFileSize(a, 0);
+    if (target < 0x80000000u && size <= target && SetFilePointer(a, (LONG)size, 0, 0) == size) {
+      while (size < target) {
+        DWORD left = target - size;
+        if (!ReadFile(a, piece, left < sizeof piece ? left : sizeof piece, &n, 0) ||
+            !n || !WriteFile(b, piece, n, &put, 0) || put != n) break;
+        size += n;
+      }
+      ok = size == target && FlushFileBuffers(b);
     }
     CloseHandle(b);
   }
   CloseHandle(a);
+  return ok;
 }
 
 static int folder_exists(const wchar_t *path)
 {
   DWORD a = GetFileAttributesW(path);
   return a != 0xFFFFFFFFu && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static const wchar_t *const patterns[] = { L"view-0000.log", L"stats-0000.csv", L"brief-0000.txt" };
+static void report_path(wchar_t *path, int kind, int index)
+{
+  wsprintfW(path, kind == 1 ? L"%s\\stats-%04d.csv" : L"%s\\brief-%04d.txt", g_out, index);
+}
+
+void report_line(int summary, const char *text)
+{
+  static const char header[] = "test,elapsed_ms,interval_ms,received,decoded,drawn,swaps,uploaded,shared,direct,dim,live,lent\r\n";
+  wchar_t path[340];
+  if (usb_result() == 2) usb_status(1);
+  report_path(path, summary ? 2 : 1, run);
+  HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  DWORD n, len = (DWORD)strlen(text);
+  if (h == INVALID_HANDLE_VALUE) { __atomic_store_n(&write_error, 1, __ATOMIC_RELEASE); LOGE("[benchmark] cannot open report, error %u", GetLastError()); return; }
+  DWORD end = SetFilePointer(h, 0, 0, 2);
+  int ok = end != 0xFFFFFFFFu;
+  if (!summary && !end) ok = WriteFile(h, header, sizeof header - 1, &n, 0) && n == sizeof header - 1;
+  if (!ok || !WriteFile(h, text, len, &n, 0) || n != len || !FlushFileBuffers(h)) {
+    __atomic_store_n(&write_error, 1, __ATOMIC_RELEASE);
+    LOGE("[benchmark] report write failed, error %u", GetLastError());
+  }
+  CloseHandle(h);
+}
+
+static int copy_run(const wchar_t *folder, int index)
+{
+  wchar_t path[340];
+  wsprintfW(path, L"%s\\view-%04d.log", g_out, index);
+  int ok = (index != run && GetFileAttributesW(path) == 0xFFFFFFFFu) || to_stick(folder, path);
+  for (int k = 1; k <= 2; ++k) {
+    report_path(path, k, index);
+    if (GetFileAttributesW(path) != 0xFFFFFFFFu && !to_stick(folder, path)) ok = 0;
+  }
+  return ok;
 }
 
 static DWORD stick_thread(void *unused)
@@ -141,7 +191,7 @@ static DWORD stick_thread(void *unused)
       } while (FindNextFileW(h, &r));
       FindClose(h);
     }
-    if (matches != 1) { folder[0] = 0; continue; }
+    if (matches != 1) { usb_status(matches ? -2 : 0); folder[0] = 0; continue; }
     int k = 0;
     while (path[k] && path[k] == folder[k]) ++k;
     if (path[k] || folder[k] != '\\' || !folder_exists(folder)) {
@@ -156,21 +206,30 @@ static DWORD stick_thread(void *unused)
         if (!folder_exists(marker)) break;
       }
     }
-    if (!folder[0]) continue;
-    for (; previous > 0; --previous) if (run > previous) {
-      wsprintfW(path, L"%s\\view-%04d.log", g_out, run - previous);
-      to_stick(folder, path);
+    if (!folder[0]) { usb_status(-1); continue; }
+    usb_status(1);
+    int ok = 1;
+    for (; previous > 0; --previous) {
+      if (run > previous && !copy_run(folder, run - previous)) { ok = 0; break; }
     }
-    to_stick(folder, file);
+    if (!copy_run(folder, run)) ok = 0;
+    usb_status(!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ? -1 : bench_pending() ? 1 : 2);
   }
 }
 
-static int number_of(const wchar_t *name)              /* "view-0012.log" -> 12, anything else -1 */
+static int number_of(const wchar_t *name)
 {
-  int n = 0;
-  for (int i = 0; i < 5; i++) if (name[i] != L"view-"[i]) return -1;
-  for (int i = 5; i < 9; i++) { if (name[i] < '0' || name[i] > '9') return -1; n = n * 10 + name[i] - '0'; }
-  return n;
+  for (int kind = 0; kind < 3; ++kind) {
+    int n = 0, start = kind ? 6 : 5;
+    for (int i = 0; ; ++i) {
+      if (i >= start && i < start + 4) {
+        if (name[i] < '0' || name[i] > '9') break;
+        n = n * 10 + name[i] - '0';
+      } else if (name[i] != patterns[kind][i]) break;
+      else if (!name[i]) return n;
+    }
+  }
+  return -1;
 }
 
 static void log_start(void)
@@ -188,7 +247,7 @@ static void log_start(void)
     do {
       int n = number_of(r.cFileName);
       if (n > last) last = n;
-      if (pass && (n < 0 || n <= last - RUNS) && !(r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {      /* old logs */
+      if (pass && n >= 0 && n <= last - RUNS && !(r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {      /* old logs */
         wsprintfW(file, L"%s\\%s", g_out, r.cFileName);
         DeleteFileW(file);
       }
@@ -221,7 +280,7 @@ void log_sync(void)
 {
   u32 to = put_at, t = GetTickCount();
   if (wake) SetEvent(wake);
-  while ((int)(on_disk - to) < 0 && GetTickCount() - t < 1000) Sleep(2);
+  while ((bench_pending() || (int)(on_disk - to) < 0) && GetTickCount() - t < 1000) Sleep(2);
 }
 
 /* ---- small things that need the log ---- */

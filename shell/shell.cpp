@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.2.0 on 2026-12-27. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.3.0 on 2026-12-28. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -6,6 +6,7 @@
  *
  * Built with ihu/toolchain.py and no Qt headers, so the object that receives Qt signals has its
  * meta-object written out by hand below (what moc would generate for a class with a signal and seven slots). */
+#include "benchmark.h"
 #include "view.h"
 
 /* ---- meta-object of ViewShell ------------------------------------------------ */
@@ -200,6 +201,7 @@ public:
     else if (what == 3) carplay_press();
     else if (what == 4) dim_map(v);
     else if (what == 5) dim_way(v);
+    else if (what == 7) bench_command(v);
     else if (what == 6) { showRate = v != 0; updateBadge(); }
   }
 
@@ -254,7 +256,7 @@ public:
   unsigned rateAt = 0, rateStart = 0;
   void updateBadge()
   {
-    bool active = showRate && allowed && shown && last.layoutState == 4 && carplay_h == FULL_H;
+    bool active = (showRate || bench_state() == 2) && allowed && shown && last.layoutState == 4 && carplay_h == FULL_H;
     if (active == badge) return;
     badge = active;
     screen_hole(FULL_X + FULL_W - 48, FULL_Y + 48, active ? 38 : 0);
@@ -295,7 +297,7 @@ private:
    * pictures do not wait for this: see onPicture */
   // These properties are controlled only by the core. Avoid allocating Qt values
   // and waking up the page for the same state over and over, including when hidden.
-  int published[6] = {-99, -99, -99, -99, -99, -99};
+  int published[11] = {-99, -99, -99, -99, -99, -99, -99, -99, -99, -99, -99};
   void publish(int i, const char *key, int v)
   {
     if (v != published[i] && root()) {
@@ -311,10 +313,18 @@ private:
       LOG("[view] first frame drawn");
       if (plain) DeleteFileW(plain_mark);
     }
+    if (!shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
     if (beats++ % 20) return;
     resumeAfterCamera();
+    bench_tick(allowed && shown && last.layoutState == 4);
+    if (published[7] != bench_state()) updateBadge();
+    publish(10, "usbState", usb_result());
+    publish(6, "lent", carplay_lent);
+    publish(7, "testState", bench_state());
+    publish(8, "testSeconds", bench_seconds());
+    publish(9, "testRate", bench_fps());
     if (badge) {
       unsigned now = GetTickCount(), dt = now - rateAt;
       if (dt >= 1000) {

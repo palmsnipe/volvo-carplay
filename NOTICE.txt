@@ -33,3 +33,10 @@ The DIM support originates in Lysview 2.0 by Zephyre195. FFmpeg 7.1.6
 sources, license and credits are in vendor/carplay-core/third_party/ffmpeg.
 The linked Core revision and source are in the Git submodule. Clone with
 --recurse-submodules. See carplay-core.txt in the built package.
+
+Northline 0.3.0, 2026-12-28. Changes by palmsnipe.
+Based on CarPlay Core cfc112a and CarPlay Full 0.5.1 (81d508b) by nis057489.
+The local screen.c adapts Core rendering. First-connection EGL trials and
+presentation counts draw on Shrimpwoo's 0.1.16 and 0.1.17 (c475f45, adfe60b).
+Northline keeps fallback rendering and adds a timed benchmark, USB reports,
+copy status, camera and call handling and regression tests.

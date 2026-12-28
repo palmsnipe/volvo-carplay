@@ -17,7 +17,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting"]
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime"]
 STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerarapid", "camerareject",
                 "cameraoverlay", "cameraauto", "cameranoframe", "camerahome", "cameraunplug", "camerastop",
                 "cameraclosed", "cameracall", "camerapopup", "cameraoff", "cameranative", "cameraread",
@@ -25,6 +25,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
+STORIES.extend(("usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -197,7 +198,7 @@ came, out_at, late, rows = 0, None, [], []                                   # s
 layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
 owned = []                                                                   # names that other programs have
-MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d+\\Northline-logs\\Run\d{3}(?:\\view-\d+\.log)?$", re.I)
+MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d+\\Northline-logs\\Run\d{3}(?:\\(?:view-\d+\.log|stats-\d+\.csv|brief-\d+\.txt))?$", re.I)
 
 
 class Share:
@@ -332,7 +333,9 @@ def on_call(_uc, at, _size, _):
         f = files[arg(0)]
         if f.writable(): f.flush()
         r = os.fstat(f.fileno()).st_size
-    elif n == "FlushFileBuffers": files[arg(0)].flush(); r = 1
+    elif n == "FlushFileBuffers":
+        f = files[arg(0)]; f.flush()
+        r = int(not (STORY == "usbretry" and "Run001" in f.name and now < 18000))
     elif n in ("CloseHandle", "CloseToolhelp32Snapshot", "FindClose"):
         f = files.pop(arg(0), None); r = 1
         if hasattr(f, "close"): f.close()
@@ -386,6 +389,7 @@ def on_call(_uc, at, _size, _):
             assert Dim.may_write(a, size), "it writes to %x, %d bytes" % (a, size)
             uc.mem_write(a, bytes(uc.mem_read(arg(2), size))); w32(arg(4), size); uc.reg_write(R[0], 1); return
         assert a >= Car.CLIENT or (a, size) in ((Car.STATUS, 4), (Car.ASK_KIND, 4), (Car.ASK, 1), (Car.ASK_NOT, 1)), "it writes to %x, %d bytes" % (a, size)
+        if a == Car.STATUS and Car.between and u32(arg(2)) != 3: Car.between.pop()()
         if Car.lives and STORY != "refused": Car.mem[a:a + size] = uc.mem_read(arg(2), size); Car.written.append((a, size)); w32(arg(4), size); r = 1
     elif n == "?NotifyTouchEvent@IPI_DiPO@@SA?AW4IPI_RESULT@@EPAKK@Z":
         assert Car.interface, "IPILib without its object: the program would end here"
@@ -466,7 +470,7 @@ def on_call(_uc, at, _size, _):
     elif n in ("glGetShaderiv", "glGetProgramiv"): w32(arg(2), 1)
     elif n == "glGetIntegerv": w32(arg(1), *((0, 0, 768, 1024) if arg(0) == 0x0BA2 else (4,) if arg(0) == 0x0CF5 else (7,)))
     elif n in ("glGetString", "eglQueryString"):       # a long list, as real ones are
-        t = b" ".join(b"GL_TEST_extension_%d" % i for i in range(60)) + b"\0"; r = alloc(len(t)); uc.mem_write(r, t)
+        t = b" ".join(b"GL_TEST_extension_%d" % i for i in range(60)) + (b" GL_OES_EGL_image" if STORY in ("eglfirst", "benchmark") else b"") + b"\0"; r = alloc(len(t)); uc.mem_write(r, t)
     elif n == "eglGetCurrentDisplay": r = 1
     elif n == "eglGetProcAddress": r = stub(cstr(arg(0))) if "Image" in cstr(arg(0)) else 0
     elif n == "glGetVertexAttribiv": w32(arg(2), 0)
@@ -545,7 +549,15 @@ class Car:
         c = Car
         if not c.get(c.CLIENT + 0x2C): w, h, wm, hm, _, rate = struct.unpack_from("<6I", c.mem, c.CLIENT + 0x160); c.put(c.TOLD + 0xC, 8, rate, 0, w, h, wm, hm); c.put(c.CLIENT + 0x2C, c.TOLD)
         c.size = struct.unpack_from("<2I", c.mem, c.TOLD + 0x18); c.put(Car.SESSION, 2)
-        soon_done.append((now + 300, lambda: c.put(Car.SESSION, 4)))
+        soon_done.append((now + 300, lambda: c.put(Car.SESSION, 4))); soon_done.append((now + 300 + c.word_after, c.first_word))
+    word_after = 60
+
+    def first_word():
+        """notifyModesChanged: the iPhone tells who has the screen, the car. What is noted otherwise is taken back"""
+        c = Car
+        if not c.phone(): return
+        c.put(c.INPUT + 0x40, 1)
+        if c.get(c.SCREEN + 0x1C) in (3, 4): c.put(c.SCREEN + 0x1C, 0)
     def unplug(): Car.put(Car.SESSION, 1); Car.put(Car.SCREEN + 0x1C, 0); Car.stop()
     def phone(): return Car.get(Car.SESSION) in (3, 4)
 
@@ -570,7 +582,7 @@ class Car:
     def hum(): Car.woken = True; soon_done.append((now + 700, Car.hum))      # there is always something else for it
     def answered(): Car.signalled = Car.locked = False; Car.waits = True
     def event(what): Car.todo.append(what); Car.woken = True
-    def menu(v): Car.waits = False; Car.event(lambda: Car.said(v))      # the menu's own call, with both signals
+    def menu(v): Car.waits = False; w32(Car.QUEUE + 20, 0, v); Car.event(lambda: Car.said(v))      # the menu's own call, with both signals
 
     def said(v):
         """notifyApplicationScreenStatus"""
@@ -578,8 +590,10 @@ class Car:
         if v != before:
             owner, popup = c.get(c.SCREEN + 0x1C), c.get(c.SCREEN + 0x58) == 3 and v == 5
             if popup: pass
-            elif v in (2, 4, 6): c.car_takes(0)
+            elif v in (2, 6): c.car_takes(0)
+            elif v in (4, 5): c.car_takes(1)
             elif v in (0, 1): c.car_takes(2)
+            elif v == 3 and owner in (1, 2): c.put(c.SCREEN + 0x1C, 0); c.phone_takes()      # lent before: given back. The phone answers at once here, so that nobody can be quicker
             elif v == 3 and owner != 3: c.mem[Car.ASK] = 1
             if not popup: c.put(c.SCREEN + 0x58, v)
             c.put(Car.STATUS, v)
@@ -588,10 +602,11 @@ class Car:
         if v == 3 and not c.get(c.INPUT + 8): c.put(c.INPUT + 8, c.THREAD); c.mem[c.THREAD + 0xF0:c.THREAD + 0x100] = c.mem[c.INPUT + 0xC:c.INPUT + 0x1C]; c.put(c.THREAD + 0x108, c.LIST, c.LIST, c.LIST + 2000)
         if c.mem[Car.ASK]:
             c.mem[Car.ASK] = 0
-            if not c.mem[Car.ASK_NOT] and c.get(Car.ASK_KIND) == 0: c.asked_phone.append(now); soon_done.append((now + 300, lambda: c.event(c.phone_takes)))
+            if not c.mem[Car.ASK_NOT] and c.get(Car.ASK_KIND) == 0: c.asked_phone.append(now); taken = c.taken; soon_done.append((now + 300, lambda: taken == c.taken and c.event(c.phone_takes)))      # unless the car has taken the screen since
         if v != 3 or not c.mem[Car.STREAM]: c.mem[Car.ASK_NOT] = 0
 
-    def car_takes(owner): Car.put(Car.SCREEN + 0x1C, owner); Car.stop()
+    taken, between = 0, []                                                    # between: what the car does just before the app writes its word back
+    def car_takes(owner): Car.taken += 1; Car.put(Car.SCREEN + 0x1C, owner); Car.stop()
 
     def phone_takes():
         """notifyModesChanged: the phone has the screen"""
@@ -994,7 +1009,8 @@ def live(where=(10, 56, 748, 856)):
 def show():
     connected()
     check("shown on the page: size and iPhone", now_is("car", "size", "live") == (2, 2, 0), props)
-    check("only this run's log is there", sorted(os.listdir(real(HOME + "data\\out"))) == ["view-0001.log"])
+    check("only this run's log was added, leaving unrelated files alone",
+          sorted(os.listdir(real(HOME + "data\\out"))) == ["SD2#APL#DiPO.exe", "copy-0001.log", "programs.txt", "view-0001.log"])
     check("nothing is said to the unit unasked", not Car.says and not any(a < 0x200000 for a, n in Car.written), (Car.says, Car.written))
     live(); advance(20000)
     check("the unit is told once that CarPlay is on the screen, and its menu is not asked to switch", Car.says == [3] and not Car.asked_menu, (Car.says, Car.asked_menu))
@@ -1021,6 +1037,7 @@ def show():
     put(folder + "\\Run001\\view-0001.log", b"keep")
     os.makedirs(real("\\UHfake\\Northline-logs"))
     advance(25000)
+    check("USB contains only the Northline log", os.listdir(real(folder + "\\Run002")) == ["view-0001.log"])
     check("old USB session untouched", open(real(folder + "\\Run001\\view-0001.log"), "rb").read() == b"keep")
     check("ignores nonnumeric mount", not os.listdir(real("\\UHfake\\Northline-logs")))
     check("but to one with the folder for it: this log, once, with the speed", (t := open(real("\\UH10\\Northline-logs\\Run002\\view-0001.log"), encoding="latin-1", newline="").read()) and len(t) > 2000 and the_log().startswith(t) and "large pieces" in t and re.search(r"\[delay\] a picture is decoded \d ms after it came \(at most \d+\), and drawn after \d ms", t) and re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (59|60) drawn", t), t[-600:])
@@ -1048,10 +1065,68 @@ def small():
     Car.connect(); check("and comes back with the full size, shown at once", until(lambda: props["pictureHeight"] == 856, 6000) and drawn["at"] == place_of(10, 56, 748, 856), props)
 
 
+def callreturn():
+    camera_live()
+    Car.menu(1); advance(350); place(3); advance(800)
+    check("a call gets the display", props["lent"] == 1 and not full_requests and not Car.stream, props)
+    Car.menu(6); advance(3000)
+    check("return once after the call", len(full_requests) == 1 and Car.stream, full_requests)
+
+
+def eglfirst():
+    connected(); live(); advance(5000)
+    check("new GPU with EGL support reaches direct drawing on the first connection",
+          "first connection EGL trial" in the_log() and Share.seen and Share.seen[-1] < Share.AT
+          and drawn.get("finished") and not Share.failed and good_rows(), re.findall(r".*\[(?:north|shared)\].*", the_log()))
+
+
+def benchmark():
+    import csv
+    start(); place(4); advance(900); press(7, 1); advance(500)
+    check("armed with no phone", props["testState"] == 1, props)
+    press(7, 0); advance(400)
+    check("disarmed", props["testState"] == 0, props)
+    press(7, 1); advance(500); Car.connect(); advance(1200); live(); advance(2000)
+    check("countdown over the full picture", props["testState"] == 2 and drawn.get("hole", (0,))[-1] == 38, props)
+    partial = STORY == "benchpartial"
+    if partial: Car.menu(0); advance(1200)
+    else: advance(59000)
+    check("result and overlay cleared", props["testState"] == (4 if partial else 3)
+          and props["testRate"] > 0 and (partial or props["drawRate"] == -1), props)
+    Car.unplug(); advance(1400)
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest); advance(11200)
+    folder = os.path.join(dest, "Run001")
+    check("USB snapshot confirmed", props["usbState"] == 2, props)
+    for name in ("stats-0001.csv", "brief-0001.txt"):
+        check("complete copy of " + name, open(os.path.join(folder, name), "rb").read() ==
+              open(os.path.join(real(HOME + "data\\out"), name), "rb").read())
+    with open(os.path.join(folder, "stats-0001.csv")) as f:
+        rows = [{k: int(v) for k, v in r.items()} for r in csv.DictReader(f)]
+    text = open(os.path.join(folder, "brief-0001.txt")).read()
+    check("correct duration and totals", (("Partial" in text and len(rows) < 5) if partial else
+          ("Complete" in text and len(rows) == 60 and 60000 <= rows[-1]["elapsed_ms"] < 60300))
+          and all(r["swaps"] == r["uploaded"] + r["shared"] + r["direct"] for r in rows)
+          and sum(r["interval_ms"] for r in rows) == rows[-1]["elapsed_ms"]
+          and "fresh swaps %d " % sum(r["swaps"] for r in rows) in text, (len(rows), text))
+
+
+benchpartial = benchmark
+
+
+def usbretry():
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest); start(); advance(12000)
+    check("failed USB flush never claims success", props["usbState"] == -1, props)
+    advance(11000)
+    data = open(os.path.join(dest, "Run001", "view-0001.log"), encoding="latin-1", newline="").read()
+    check("retry succeeds without duplicating bytes", props["usbState"] == 2 and data and the_log().startswith(data), props)
+
+
 def ambiguous():
     for mount in ("UH10", "UH11"): os.makedirs(real("\\" + mount + "\\Northline-logs"))
     start(); advance(12000)
-    check("ambiguous sticks left untouched", all(not os.listdir(real("\\" + m + "\\Northline-logs")) for m in ("UH10", "UH11")))
+    check("ambiguous sticks left untouched", props["usbState"] == -2 and all(not os.listdir(real("\\" + m + "\\Northline-logs")) for m in ("UH10", "UH11")))
     os.rmdir(real("\\UH11\\Northline-logs")); advance(11000)
     check("one USB destination remains", os.path.isfile(real("\\UH10\\Northline-logs\\Run001\\view-0001.log")))
 
@@ -1114,8 +1189,8 @@ def camera_tile():
     if STORY == "camerarapid":
         Car.menu(6); advance(200); Car.menu(0); advance(900)
     check("camera keeps the screen, no premature restart or expansion",
-          Car.get(Car.STATUS) == 0 and layout[-1] == 3 and not Car.stream and Car.says == [3]
-          and not full_requests, (Car.says, full_requests))
+          (Car.get(Car.STATUS) == 0 if STORY == "camerarapid" else props["lent"] == 1) and layout[-1] == 3 and not Car.stream and Car.says == [3]
+          and not full_requests, (Car.says, full_requests, Car.get(Car.STATUS), Car.stream, props))
 
 
 def camera():
@@ -1152,7 +1227,7 @@ def cameraoverlay():
     camera_live()
     Car.menu(0); advance(200)
     Car.touch(9, *[(600 - 10 * i, 500) for i in range(20)]); advance(300)
-    check("camera overlay still in layout 4 takes the swipe", layout[-1] == 4 and Car.get(Car.STATUS) == 0
+    check("camera overlay still in layout 4 takes the swipe", layout[-1] == 4 and props["lent"] == 1
           and not Car.fingers and not Car.touches, Car.fingers)
     decoded = Decoder.made
     Car.menu(6); advance(3000)
@@ -1224,7 +1299,7 @@ def camerahome():
     camera_tile()
     Car.menu(6); advance(4000)
     check("Home before the camera keeps the resumed picture in its tile",
-          Car.stream and Car.says == [3, 3] and not full_requests, (Car.says, full_requests))
+          Car.stream and Car.says == [3, 3] and not full_requests, (Car.says, full_requests, Car.get(Car.STATUS), Car.stream, props))
 
 
 def camerahomedismiss():
@@ -1254,7 +1329,9 @@ def camerahomedismiss():
             if STORY == "camerahomereopen": press(2, 1)
         advance(550)
         check("Home does not cover the camera or restart its suspended stream",
-              not full_requests and Car.get(Car.STATUS) == 0 and not Car.stream, full_requests)
+              not full_requests and not Car.stream and
+              (Car.get(Car.STATUS) == 0 if STORY == "camerahomereopen" else props["lent"] == 1),
+              (full_requests, Car.get(Car.STATUS), Car.stream, props))
         Car.menu(6)
     advance(2000)
     check("Home dismissing the camera restores once after a fresh picture",
@@ -1306,8 +1383,13 @@ def cameracall():
     camera_tile()
     status = {"cameracall": 1, "camerapopup": 5, "cameraoff": 4, "cameranative": 3}[STORY]
     Car.menu(status); advance(1500)
-    check("intervening menu is left alone", Car.get(Car.STATUS) == status and Car.says == [3]
-          and not full_requests, (Car.says, full_requests))
+    if status == 3:
+        check("return via factory CarPlay resumes once after a fresh picture",
+              Car.says == [3, 6, 3] and len(full_requests) == 1 and Car.stream and props["lent"] == 2,
+              (Car.says, full_requests, props))
+        return
+    check("intervening menu is left alone", props["lent"] == 1 and Car.get(Car.STATUS) == 3 and not Car.stream and Car.says == [3]
+          and not full_requests, (Car.says, full_requests, Car.get(Car.STATUS), Car.stream, props))
     Car.menu(6); advance(4000)
     check("a later normal screen cannot revive the old camera request", not full_requests, full_requests)
 
@@ -1332,7 +1414,7 @@ def menu():
     live(); advance(1000)
     for name, first, wait in (("the reversing camera", 0, 5000), ("a call", 1, 3000), ("a message over the picture", 5, 2000)):
         n = len(Car.says); Car.menu(first); advance(wait)
-        check(name + ": left alone", len(Car.says) == n and Car.get(Car.STATUS) == first, Car.says)
+        check(name + ": nothing is said, only \"CarPlay\" is noted", len(Car.says) == n and Car.get(Car.STATUS) == (5 if first == 5 else 3), (Car.says, Car.get(Car.STATUS)))
         Car.menu(6); given = len(Decoder.given); advance(4000)
         check("and after it the picture comes back", Car.says[n:] == [3] and len(Decoder.given) > given + 60 and Decoder.given[-1] in Car.sent[-3:], (Car.says[n:], len(Decoder.given) - given))
     Car.car_takes(0); advance(1500)
@@ -1500,11 +1582,45 @@ def connecting():
     connected(first_size=False); Car.unplug(); advance(1500); place(3); press(2, 1); n = len(Car.says)
     Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); advance(2000)
     check("an iPhone that is still connecting is not asked for its screen yet, and the page says that it is coming", len(Car.says) == n and now_is("car", "live") == (2, 1), (Car.says, props))
-    Car.put(Car.SESSION, 4); check("once it is connected, it is", until(lambda: props["live"] == 2, 6000) and Car.says[n:] == [3] and not Car.asked_menu, (Car.says, props))
+    Car.put(Car.SESSION, 4); Car.first_word(); check("once it is connected, it is", until(lambda: props["live"] == 2, 6000) and Car.says[n:] == [3] and not Car.asked_menu, (Car.says, props))
     Car.unplug(); advance(1500); Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); advance(1000); Car.unplug(); advance(1000)
     check("unplugged meanwhile: nothing is asked", now_is("car", "live") == (1, 0) and Car.says[n:] == [3], (props, Car.says))
     n = len(Car.says); Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); advance(7000)
     check("one that never gets further is asked after five seconds", Car.says[n:n + 1] == [3], Car.says[n:])
+
+
+def lateword():
+    Car.word_after = 2500; connected(first_size=False); Car.unplug(); advance(1500); place(4); press(2, 1); n = len(Car.says)
+    Car.connect(); advance(2500); check("connected, but the iPhone's first word has not come: it is not asked", len(Car.says) == n and props["live"] == 1, (Car.says, props))
+    check("it is as soon as that has come, and the unit's own page is not", until(lambda: props["live"] == 2, 3000) and Car.says[n:] == [3] and not Car.asked_menu, (Car.says, props, Car.asked_menu))
+    Car.word_after = 1e9; Car.unplug(); advance(1500); n = len(Car.says); Car.connect(); advance(4500); check("one whose word never comes", len(Car.says) == n)
+    check("is asked after five seconds", until(lambda: props["live"] == 2, 3000), props)
+
+
+def replug():
+    connected(); live(); advance(2000); Car.put(Car.SCREEN + 0x1C, 0); Car.stop(); advance(500); Car.unplug(); advance(2000)
+    check("the iPhone is unplugged, and the page does not want its picture", props["live"] == 0, props); n = len(Car.says)
+    Car.word_after = 900; Car.connect(); advance(750); press(2, 1); advance(300)      # as in a car: the page asks 0.45 seconds after it has connected
+    check("the page asks before the iPhone's first word: it waits", len(Car.says) == n and props["live"] == 1, (Car.says[n:], props))
+    check("and has the picture after that", until(lambda: props["live"] == 2, 3000) and Car.says[n:] == [3] and not Car.asked_menu, (Car.says[n:], Car.asked_menu, props))
+
+
+def sametime():
+    """the camera at the very moment that the phone is asked: before, between and after all that take() does"""
+    connected(); live(); advance(2000)
+    for name, first in (("camera", 0), ("a dark screen", 4)):
+        for ms in range(0, 24, 2):
+            Car.menu(6 if Car.get(Car.STATUS) != 6 else 2); n = len(Car.says)      # the car takes the screen: half a second later the phone is asked again
+            until(lambda: len(Car.says) > n, 3000); advance(ms); Car.menu(first); advance(1500)
+            quiet = not Car.stream; Car.menu(3); advance(3000)
+            check("%s %d ms after the phone was asked" % (name, ms), quiet and not Car.asked_menu and Car.stream and props["live"] == 2 and Car.get(Car.SCREEN + 0x1C) == 3, (quiet, Car.asked_menu, props, Car.says[n:]))
+    def half(first, owner): Car.car_takes(owner); Car.event(lambda: Car.put(Car.STATUS, first))      # DiPO.exe has done what belongs to the word, and notes it after our write
+    for name, does in (("the camera's word is written over", lambda: Car.said(0)), ("a dark screen's word", lambda: Car.said(4)), ("the camera's word comes just after", lambda: half(0, 2))):
+        for after in (3, 6):
+            Car.menu(6 if Car.get(Car.STATUS) != 6 else 2); Car.between.append(does); until(lambda: not Car.between, 3000); advance(1500); quiet = not Car.stream
+            Car.menu(after); advance(3000)
+            check("%s; then %d" % (name, after), quiet and not Car.asked_menu and Car.stream and props["live"] == 2 and Car.get(Car.SCREEN + 0x1C) == 3, (quiet, Car.asked_menu, props, Car.get(Car.STATUS)))
+    check("that is noticed", the_log().count("at the same moment") == 6, the_log().count("at the same moment"))
 
 
 def rival():
@@ -1759,9 +1875,32 @@ def sorting():
     check("a decoder that insists on sorting: pictures all the same, each a picture later", drawn["n"] > 200 and "as they are decoded: 80001019" in the_log() and ages and min(ages) >= 10, (drawn["n"], ages))
 
 
+def reversing(name, first, wait):
+    connected(); live(); advance(2000)
+    ours = lambda: not Car.asked_menu and Car.stream and Car.get(Car.SCREEN + 0x1C) == 3 and props["live"] == 2 and tap()
+    for after in (3, 6, 2):
+        Car.menu(first); advance(wait); check(name + ": the picture stops, and the page knows why", not Car.stream and props["lent"] == 1, props); n = len(Decoder.given)
+        Car.menu(after); advance(300); check("it ends with %d: the page knows" % after, props["lent"] == 2, props)
+        advance(2700); check("ours again, and the unit's own page was not asked for", ours() and len(Decoder.given) > n + 60, (props, Car.asked_menu, Car.says, len(Decoder.given) - n))
+        advance(2000); check("and that is over", props["lent"] == 0, props); Car.menu(6); advance(3000); check("the menu says 6: still ours", ours(), props)
+
+
+def reverse(): reversing("the reversing camera", 0, 6000)
+def reverse_call(): reversing("a call", 1, 3000)
+def reverse_dark(): reversing("a dark screen", 4, 3000)
+def reverse_short(): reversing("a short look back", 0, 250)
+
+
+def reverse_end():
+    connected(); live(); advance(2000)
+    ours = lambda: not Car.asked_menu and Car.stream and Car.get(Car.SCREEN + 0x1C) == 3 and props["live"] == 2 and tap()
+    Car.menu(0); advance(2000); Car.menu(1); advance(2000); Car.menu(3); advance(3000); check("a call during the camera", ours(), (props, Car.asked_menu))
+    Car.menu(0); advance(2000); press(2, 0); advance(1000); check("ended meanwhile: the note is as it was", Car.get(Car.STATUS) == 0 and props["lent"] == 0, (Car.get(Car.STATUS), props))
+
+
 def early4():
     put(HOME + "data\\dim-60"); put(HOME + "data\\dim-chip"); put(HOME + "data\\map-try"); Dim.begin(); start(); place(3); press(2, 1); advance(500); Dim.server(); advance(500)
-    Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); Dim.connect(); advance(400); Car.put(Car.SESSION, 4); then = now
+    Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); Dim.connect(); advance(400); Car.put(Car.SESSION, 4); Car.first_word(); then = now
     until(lambda: 3 in Car.says, 4000); check("an iPhone that has just connected is asked a second later: at once, the unit's own CarPlay page came", 950 <= now - then <= 1200, now - then)
     check("the choice of the video chip from 0.3.0 does not count any more", until(lambda: props["dim"] == 5, 5000) and "decoding on the processor" in the_log(), props)
     end_it(); check("an orderly end is not taken for one that the map has caused", not [f for f in os.listdir(real(HOME + "data")) if f.startswith(("map-try", "key-try"))], os.listdir(real(HOME + "data")))

@@ -1,9 +1,10 @@
-// Modified by palmsnipe for Northline on 2026-12-27. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline on 2026-12-28. See NOTICE.txt and README.md.
 /* main.cpp - the program of the example, and of every app that has no sources of its own. QtArbiter starts it when the tile is opened.
  *
  * It registers with the unit under the ID on its command line (args.h), shows qml\main.qml with the unit's own Qt 5.1, answers
  * the HMI (shell.cpp) and gets the phone's picture from the core (core/carplay_core.h).
  * The start-up is SPAppstore's, which runs on a car. */
+#include "benchmark.h"
 #include "view.h"
 #include "args.h"
 
@@ -58,8 +59,9 @@ extern "C" int ihu_main(void)
   shell_qml_loaded(shell);
   LOG("[view] entering the event loop");
   int rc = QGuiApplication::exec();
+  bench_exit();
   carplay_end();
   LOG("[view] exit %d", rc);
-  Sleep(400);
+  log_sync();
   return rc;
 }

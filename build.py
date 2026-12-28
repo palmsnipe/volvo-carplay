@@ -57,7 +57,7 @@ def program(app, conf, out):
     tc.imports("coredll", [os.path.join(SDK, "spec", "coredll.spec")] + more)
     qt = os.path.join(app, "qt.imports")
     tc.cxx_imports("qt", qt if os.path.exists(qt) else os.path.join(SHELL, "qt.imports"))
-    flags = tc.cflags + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + CORE, "-ffile-prefix-map=%s=." % HERE,
+    flags = tc.cflags + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + CORE, "-I" + os.path.join(HERE, "core"), "-ffile-prefix-map=%s=." % HERE,
                          "-ffile-prefix-map=%s=app" % app, '-DAPP_VERSION="%s"' % conf["VersionName"], '-DAPP_NAME="%s"' % conf["ApplicationName"]]
     objs = decoder(tc, flags, out)
     for name, folder in (("core", CORE), ("app", SHELL)):
@@ -66,9 +66,10 @@ def program(app, conf, out):
         os.makedirs(objdir)
         sources = sorted(glob.glob(folder + "/*.c"))
         if folder == CORE:
-            # Keep Northline's lifecycle and USB log writer. All other units come from the pinned core.
+            # Northline overrides lifecycle, presentation and logging, adding the benchmark.
             overrides = os.path.join(HERE, "core")
-            sources = [os.path.join(overrides, os.path.basename(f)) if os.path.basename(f) in ("carplay.c", "log.c") else f for f in sources]
+            sources = [os.path.join(overrides, os.path.basename(f)) if os.path.basename(f) in ("carplay.c", "log.c", "screen.c") else f for f in sources]
+            sources.append(os.path.join(overrides, "benchmark.c"))
             neon = os.path.join(CORE, "convert.c")
             sources.remove(neon)
             objs += compile_all(tc.cc, flags + ["-mfpu=neon"], [neon], objdir)

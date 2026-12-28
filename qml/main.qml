@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.2.0 on 2026-12-27. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.3.0 on 2026-12-28. See NOTICE.txt.
 // Northline - the page: how things stand, one button, and the place for the iPhone's picture. From Lysview, with all else taken out.
 //
 // The window covers all 768 x 1024 pixels, see-through; shell/shell.cpp sets the properties below. 748 x 856 of it are the app's in
@@ -23,6 +23,11 @@ Item {
     property int size: 0                          // 0: the car's own, 1: full once the iPhone is unplugged, 2: full
     property int live: 0                          // 0: no, 1: the iPhone is asked, 2: its picture is there, below 0: why it ended
     property int pictureHeight: 0                 // of the iPhone's picture while it is on the screen
+    property int usbState: 0
+    property int lent: 0
+    property int testState: 0
+    property int testSeconds: 0
+    property int testRate: 0
     property bool showRate: false
     property int drawRate: -1
     property int dim: 0                           // the iPhone's map on the driver display: 0 off, 1 waits for the iPhone, 2 it has to be connected again, 3 it is asked, 4 it sends none, 5 there; below 0: why not (DIM_ in carplay_core.h)
@@ -62,6 +67,13 @@ Item {
         if (car === -2) return "This car has another CarPlay program. Nothing was changed."
         if (car === -1) return "The car's CarPlay program is out of reach. Nothing was changed."
         if (car === 0) return "Looking for the car's CarPlay program."
+        if (car === 1 && full) {
+            if (usbState === -2) return "Use one diagnostics stick"
+            if (usbState === -1) return "Check USB and log storage"
+            if (usbState === 1) return "Copying logs to USB…"
+            if (usbState === 2) return "Logs copied to USB"
+            if (testState >= 3) return "Insert USB with Northline-logs"
+        }
         if (car === 1) return "Connect the iPhone."
         if (live === -1) return "The car's CarPlay picture was not found."
         if (live === -2) return "The car's CarPlay program did not answer."
@@ -72,7 +84,7 @@ Item {
     }
 
     // 60 a second, decoded by the processor: in the car an iPhone sent about half of what it was asked for, and the video chip is CarPlay's.
-    // 0.3.0 let one choose; what was chosen there is changed once. If the processor's decoder ends the app, the core takes the video chip by itself.
+    // CarPlay Full 0.3.0 let one choose; what was chosen there is changed once. If the processor's decoder ends the app, the core takes the video chip by itself.
     function dimBest() { command(5, 0); command(4, 60) }
     onDimRateChanged: if (dimRate === 30 && dim === 1) dimBest()
     onDimChanged: if (dimRate === 30 && dim === 1) dimBest()
@@ -112,7 +124,7 @@ Item {
             Text {
                 objectName: "says"
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
-                text: plane.says; color: T.text; font.pixelSize: 32; wrapMode: Text.WordWrap
+                text: plane.testState === 1 && plane.car === 1 ? "Connect your iPhone and open full view" : plane.says; color: T.text; font.pixelSize: 32; wrapMode: Text.WordWrap
             }
             Key {                                  // only where it does not go on by itself
                 objectName: "again"
@@ -133,6 +145,16 @@ Item {
             x: 36; width: parent.width - 72
             anchors.bottom: parent.bottom; anchors.bottomMargin: 36
             spacing: 16
+            Key {
+                objectName: "benchmark"
+                visible: plane.car === 1
+                width: parent.width; height: 72; size: 25
+                on: plane.testState === 1
+                label: plane.testState === 1 ? "Armed · tap to cancel" :
+                       plane.testState >= 3 ? (plane.testState === 3 ? "Complete" : "Partial") +
+                            " · " + (plane.testRate / 10).toFixed(1) + " FPS · Test again" : "Arm 60 s test"
+                onTapped: plane.command(7, plane.testState === 1 ? 0 : 1)
+            }
             Row {
                 spacing: 12
                 Text { width: dimPart.width - 242; height: 72; verticalAlignment: Text.AlignVCenter
@@ -167,7 +189,7 @@ Item {
             x: 36; width: parent.width - 72; height: 72; size: 28
             anchors.bottom: parent.bottom; anchors.bottomMargin: 24
             on: false
-            label: "Map on the driver display"
+            label: "Map and diagnostics"
             onTapped: plane.toFull()
         }
 
@@ -181,12 +203,12 @@ Item {
         }
         Rectangle {
             objectName: "rateBadge"
-            visible: plane.showRate && plane.full && plane.showing && plane.pictureHeight === 856
+            visible: (plane.showRate || plane.testState === 2) && plane.full && plane.showing && plane.pictureHeight === 856
             width: 80; height: 80; radius: 40
             anchors.right: parent.right; anchors.rightMargin: 8; y: 8
             color: T.surface
             Text { anchors.centerIn: parent; color: T.text; font.pixelSize: 30
-                   text: plane.drawRate < 0 ? "–" : plane.drawRate.toString() }
+                   text: plane.testState === 2 ? Math.max(0, 60 - plane.testSeconds) + "s" : plane.drawRate < 0 ? "–" : plane.drawRate.toString() }
         }
         MouseArea { objectName: "touch"; anchors.fill: parent; enabled: plane.showing; onPressed: if (plane.full) plane.command(3, 1); onClicked: if (!plane.full) plane.toFull() }
     }
