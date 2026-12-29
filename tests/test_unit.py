@@ -31,6 +31,7 @@ STORIES.extend(("nextphone", "mapleaves", "mapcut", "mapcomes", "mapolder", "map
 STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlasttile", "ownturn", "ownback",
                 "ownend", "ownrace", "guard_return", "guard_interrupted", "ownpreview", "owninterrupt", "owncall",
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
+STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -241,6 +242,7 @@ uc.mem_map(Share.AT, Share.SIZE)
 
 
 class Decoder:
+    luma_only = False
     comp, cb, state, ports, buffers, inputs, free_out, given, made, freed, delay, deaf, ready = 0, 0, 1, {}, {0: [], 1: []}, [], [], [], 0, 0, 0, False, 0
     use, open_ = "", 0
 
@@ -939,6 +941,10 @@ def decode(d_):
         uc.mem_write(u32(out + 8) + p[14] * p[15], b"\xC0" * 8)
         for at in (0, p[14] * p[15]): uc.mem_write(u32(out + 8) + at + p[14] * 3, bytes((7 * i + d_.made) % 251 for i in range(p[14])))      # a row of its own in each picture
         w32(out + 0x10, p[14] * p[15] * 3 // 2); w32(out + 0x38, *stamp); w32(out + 0x40, 0x10); d_.made += 1
+        if STORY == "visiblebytes":
+            w32(out + 0x10, 748 * 856 * 3 // 2)
+        if d_.luma_only:  # OMX has returned the brightness plane without any chroma
+            w32(out + 0x10, p[14] * p[15])
         pending.append((u32(d_.cb + 8), (d_.comp, 0, out))); out_at = now
 
 
@@ -1933,6 +1939,54 @@ def mapreport():
 
 
 maphidden = mapreport
+
+
+# Northline 0.4.3. A partial decoder output must never count as a fresh picture.
+def partialstart():
+    connected(); Decoder.luma_only = True; press(2, 1)
+    check("the decoder returned partial frames", until(lambda: Decoder.made >= 6, 3000))
+    check("startup waits for color data", "at" not in drawn and props["live"] != 2, props)
+    Decoder.luma_only = False
+    check("the first complete picture starts playback", until(lambda: props["live"] == 2, 900) and drawn.get("at") == place_of(10, 56, 748, 856), props)
+
+
+def visiblebytes():
+    connected(); live(); advance(1300)
+    check("padded rows allow the visible byte count", drawn["n"] > 40, drawn["n"])
+
+
+def partialcamera():
+    camera_tile()
+    Decoder.luma_only = True
+    before = Decoder.made
+    Car.menu(6)
+    check("partial frames arrived after the camera", until(lambda: Decoder.made >= before + 10, 2200))
+    advance(350)
+    check("no return to fullscreen on incomplete frames", not full_requests and props["live"] != 2, full_requests)
+    Decoder.luma_only = False
+    check("one return after a complete frame", until(lambda: len(full_requests) == 1, 2000), full_requests)
+    advance(700)
+    check("no duplicate requests", len(full_requests) == 1, full_requests)
+
+
+def partialdirect():
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000)
+    check("direct rendering is active", drawn["shared"] and Share.seen[-1] < Share.AT)
+    Decoder.luma_only = True; advance(80)
+    last, made = drawn["n"], Decoder.made
+    advance(300)
+    check("direct rendering holds the last good picture and recycles incomplete frames",
+          drawn["n"] == last and Decoder.made - made >= 12, (drawn["n"] - last, Decoder.made - made))
+    Decoder.luma_only = False; advance(500)
+    check("direct rendering resumes without reconnecting", drawn["n"] >= last + 20 and not Share.failed, drawn["n"] - last)
+
+
+def partialmap():
+    Decoder.luma_only = True; map_on(30, way=1)
+    check("the map decoder returned partial frames", until(lambda: Decoder.made >= 6, 4000))
+    check("no incomplete map reaches the driver display", not Dim.led, len(Dim.led))
+    Decoder.luma_only = False
+    check("the next complete map can be drawn", until(lambda: len(Dim.led) > 10, 1800), len(Dim.led))
 
 
 def copying():
