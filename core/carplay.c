@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.2 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.6 on 2026-12-29. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -906,6 +906,12 @@ static int word_may_come(u32 now)
   return now - since < WORD_MS;
 }
 
+/* Resolve the interface on the same thread that sends the taps. The session
+ * worker never waits inside the loader and keeps checking for cancellation.
+ * Only a new request can retry a failed lookup. */
+enum { TOUCH_IDLE, TOUCH_CHECK, TOUCH_OK, TOUCH_FAILED, LIVE_NO_TOUCH = -6 };
+static int touch_state;
+
 static DWORD worker(void *unused)
 {
   u32 looked = 0, listed = 0, changed = 0, since = 0, tries = 0, decoded = 0, decoded_at = 0, given = 0, reported = 0;
@@ -990,6 +996,20 @@ static DWORD worker(void *unused)
        * After 5 seconds it is asked all the same. */
       static u32 connecting;
       if (carplay_link != LINK_PHONE) { if (phase) turn_to(IDLE); connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
+      static u32 checking;
+      int touch = __atomic_load_n(&touch_state, __ATOMIC_ACQUIRE);
+      if (touch == TOUCH_IDLE) {
+        checking = now;
+        __atomic_store_n(&touch_state, TOUCH_CHECK, __ATOMIC_RELEASE);
+      }
+      if (touch == TOUCH_FAILED || (touch == TOUCH_CHECK && now - checking >= 2000)) {
+        LOGE("[touch] input unavailable, leaving playback idle");
+        wanted = 0;
+        if (touch == TOUCH_FAILED) __atomic_store_n(&touch_state, TOUCH_IDLE, __ATOMIC_RELEASE);
+        if (phase) turn_to(IDLE);
+        carplay_live = LIVE_NO_TOUCH;
+        continue;
+      }
       if (is.session != 4) {
         if (!connecting) { connecting = now | 1; LOG("[car] the iPhone is still connecting: it is asked after that"); }
         turn_to(CONNECTING); carplay_live = LIVE_ASKED;
@@ -997,8 +1017,9 @@ static DWORD worker(void *unused)
       } else if (connected) {
         u32 t = now - connected;
         if ((int)t < 1000 || (t < 5000 && !word_came())) { turn_to(CONNECTING); carplay_live = LIVE_ASKED; continue; }
-        LOG("[car] connected for %u ms; the iPhone's first word has come: %d", t, word_came());
+        if (touch == TOUCH_OK) LOG("[car] connected for %u ms; the iPhone's first word has come: %d", t, word_came());
       }
+      if (touch != TOUCH_OK) { carplay_live = LIVE_ASKED; continue; }
       connecting = connected = 0;
       LOG("[car] CarPlay is to be shown; size %d", carplay_size);
       known_small = joining = refresh = 0;
@@ -1112,7 +1133,8 @@ typedef struct { u32 finger, time, down, x, y; } touch;
 static int (*finger_call(void))(BYTE, const u32 *, u32)
 {
   static u32 room[512];                                /* 0x600 bytes are enough for it */
-  HANDLE ipi = dll_load("IPILib.dll");
+  static HANDLE ipi;
+  if (!ipi) ipi = dll_load("IPILib.dll");
   void *(*have)(void) = dll_function(ipi, "?GetInstance@IPI_ExternalInterface@@KAPAV1@XZ");
   void (*make)(void *) = dll_function(ipi, "??_FIPI_ExternalInterface@@QAAXXZ");
   int (*name)(BYTE, const u32 *, u32) = dll_function(ipi, "?NotifyTouchEvent@IPI_DiPO@@SA?AW4IPI_RESULT@@EPAKK@Z");
@@ -1134,18 +1156,21 @@ static DWORD fingers(void *unused)
 {
   static touch t[64];
   int (*name_finger)(BYTE, const u32 *, u32) = 0;
-  int done = 0, waits = 0, named = 0, tried = 0, mode = PLACE_NONE;
+  int done = 0, waits = 0, named = 0, mode = PLACE_NONE;
   u32 before = 0, named_at = 0;
   (void)unused;
   touch_stack(4);
   for (;; Sleep(carplay_live == LIVE_YES ? 8 : 200)) {
     u32 k[4] = { 0 }, thread, now = GetTickCount();
     int n = 0, i, from = -1;
+    if (!name_finger && __atomic_load_n(&touch_state, __ATOMIC_ACQUIRE) == TOUCH_CHECK) {
+      name_finger = finger_call();
+      __atomic_store_n(&touch_state, name_finger ? TOUCH_OK : TOUCH_FAILED, __ATOMIC_RELEASE);
+    }
     if (__atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE)) {
       mode = PLACE_NONE; done = presses; waits = 0; continue;
     }
     if (full != mode) { mode = full; done = presses; waits = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
-    if (carplay_live == LIVE_YES && !tried++) name_finger = finger_call();
     if (carplay_live != LIVE_YES || !name_finger) { waits = 0; done = presses; continue; }
     if (full != PLACE_FULL) { waits = 0; done = presses; continue; }      /* in the tile a tap is for the page, and a swipe for the unit */
     int pressed = done != presses;

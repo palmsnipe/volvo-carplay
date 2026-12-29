@@ -84,3 +84,9 @@ Added independent recovery and ARM tests for a missed Qt picture
 notification. Thanks to armaganozturk2 for the Lysview Dual D04
 discussion of decoded frames arriving without matching draw progress.
 https://github.com/Zephyre195/lysviewv2.0/pull/11
+
+Northline 0.4.6, 2026-12-29. Changes by palmsnipe.
+Added a bounded touch readiness check, a retry prompt and ARM and Qt
+regressions. Thanks to ZsomborRajki for identifying the failure mode
+in iPlayView. Northline implements its own check on the input thread.
+https://github.com/ZsomborRajki/iPlayView/pull/10

@@ -33,6 +33,7 @@ STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlast
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
+STORIES.extend(("touchslow", "touchhide", "touchmissing", "touchmissing_new", "touchdll", "touchobject", "touchcancel"))
 STORIES.extend(("redraw", "redraw_new", "redrawcamera", "redrawdim", "redrawlate", "redrawhold",
                 "redrawhide", "redrawcall", "redrawstill", "redrawreverse", "redrawchanging", "redrawsilent", "redrawdirect"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
@@ -404,7 +405,18 @@ def on_call(_uc, at, _size, _):
     # programs and libraries
     elif n == "CreateThread": r = handle("thread"); events[r] = False; born.append((arg(2), arg(3), r)); arg(5) and w32(arg(5), 0x500)
     elif n in ("CeSetThreadPriority", "AddVectoredExceptionHandler"): r = 1
+    elif n == "LoadLibraryW" and wstr(arg(0)) == "IPILib.dll" and TouchFault.kind == "slow":
+        TouchFault.attempts += 1
+        return pause("touch loader", now + 3200, then=lambda: handle("IPILib.dll"))
+    elif n == "LoadLibraryW" and wstr(arg(0)) == "IPILib.dll" and TouchFault.kind == "dll":
+        TouchFault.attempts += 1
+        r = 0
     elif n == "LoadLibraryW": r = handle(wstr(arg(0)))
+    elif n == "GetProcAddressW" and TouchFault.kind == "missing" and wstr(arg(1)).startswith("?NotifyTouchEvent@"):
+        TouchFault.attempts += 1
+        r = 0
+    elif n == "??_FIPI_ExternalInterface@@QAAXXZ" and TouchFault.kind == "object":
+        TouchFault.attempts += 1
     elif n == "GetProcAddressW": r = stub(wstr(arg(1)))
     elif n == "??_FIPI_ExternalInterface@@QAAXXZ": uc.mem_write(arg(0), b"\1" * 0x600); Car.interface = arg(0)
     elif n == "?GetInstance@IPI_ExternalInterface@@KAPAV1@XZ": r = Car.interface
@@ -1780,6 +1792,61 @@ def tap(x=300, y=400, told=True):
     advance(700); return Car.touches == [(1, x - 10, y - 56), (0, x - 10, y - 56)]
 
 
+# Northline 0.4.6. Inject one unavailable part of the IPI touch path at a time.
+class TouchFault:
+    kind = ""
+    attempts = 0
+
+
+def touchslow():
+    TouchFault.kind = "slow"
+    connected()
+    press(2, 1)
+    advance(500)
+    check("the touch check is pending", props["live"] == 1 and TouchFault.attempts == 1)
+    if STORY == "touchhide":
+        place(2); press(2, 0)
+    advance(4000)
+    check("late success cannot start video after a timeout or dismissal",
+          props["live"] == (0 if STORY == "touchhide" else -6) and not Car.says and not Decoder.made,
+          (props["live"], Car.says, Decoder.made))
+    check("the pending input check does not flood the log", the_log().count("the iPhone's first word has come") <= 1)
+    place(4); press(2, 1)
+    check("a new request uses the completed check", until(lambda: props["live"] == 2, 5000))
+    advance(500)
+    check("a fresh tap works", tap() and TouchFault.attempts == 1, Car.touches)
+
+
+touchhide = touchslow
+
+
+def touchmissing():
+    TouchFault.kind = {"touchdll": "dll", "touchobject": "object"}.get(STORY, "missing")
+    connected()
+    press(2, 1)
+    advance(3500)
+    check("unavailable touch is reported before taking the screen",
+          props["live"] == -6 and not Car.says and not Decoder.made, (props["live"], Car.says, Decoder.made))
+    check("no retries in the background", TouchFault.attempts == 1, TouchFault.attempts)
+    if STORY == "touchcancel":
+        place(2); press(2, 0); advance(500)
+        TouchFault.kind = ""
+        advance(2000)
+        check("hidden app stays idle", not Car.says and not Car.fingers and not Decoder.made)
+        place(4)
+    else:
+        press(2, 1); advance(1200)
+        check("one failed retry", props["live"] == -6 and TouchFault.attempts == 2 and not Car.says)
+        TouchFault.kind = ""
+    press(2, 1)
+    check("retry opens a working session", until(lambda: props["live"] == 2, 5000), props["live"])
+    advance(500)
+    check("a new tap after recovery arrives once", tap() and len(Car.fingers) == 1, Car.touches)
+
+
+touchcancel = touchdll = touchobject = touchmissing
+
+
 def clock():
     global now
     connected(); live(); got = []
@@ -2629,6 +2696,16 @@ globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
+if STORY == "touchslow":
+    check("only the timeout was reported", len(errors) == 1 and "[touch] input unavailable" in errors[0], errors)
+    errors = []
+if STORY in ("touchmissing", "touchdll", "touchobject", "touchcancel"):
+    count = 1 if STORY == "touchcancel" else 2
+    expected = {"touchobject": [], "touchdll": ["IPILib.dll cannot be loaded"]}.get(STORY, ["there is no ?NotifyTouchEvent@"])
+    expected = (expected + ["[touch] input unavailable"]) * count
+    check("only the expected touch failures were logged",
+          len(errors) == len(expected) and all(e in line for e, line in zip(expected, errors)), errors)
+    errors = []
 if STORY == "ringlater":
     check("only the initial queue lookup missed", len(errors) == 1 and "there is no shared memory DIPOQUEUEMEM" in errors[0], errors)
     errors = []

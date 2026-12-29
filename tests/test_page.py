@@ -133,7 +133,7 @@ place(4); tell(live=2, pictureHeight=480, size=1); look("live, small"); check("a
 place(3); check("but not in the tile", not part("small").isVisible())
 place(4); tell(size=2, live=0, pictureHeight=0); wait(1100); look("given back"); check("the iPhone gave the screen back: a button, and nothing by itself", button() == "CarPlay" and not commands, (button(), commands))
 tap("again"); did("which opens it", (2, 1)); check("and goes", not button(), button())
-for live, why in ((-1, "not found"), (-2, "did not answer"), (-3, "sent no picture"), (-4, "no second video decoder")):
+for live, why in ((-1, "not found"), (-2, "did not answer"), (-3, "sent no picture"), (-4, "no second video decoder"), (-6, "touch input is unavailable")):
     tell(live=live); wait(1000); look("ended %d" % live); check("why it ended: " + why, why in says() and button() == "Try again", (says(), button()))
 tell(size=0); tap("again"); did("a tap sets the size too, if it is not", (1, 1), (2, 1))
 place(3); wait(1100); look("tile, ended"); check("the same in the tile", button() == "Try again"); commands.clear(); full.clear()

@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.0 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.6 on 2026-12-29. See NOTICE.txt.
 // Northline - the page: how things stand, one button, and the place for the iPhone's picture. From Lysview, with all else taken out.
 //
 // The window covers all 768 x 1024 pixels, see-through; shell/shell.cpp sets the properties below. 748 x 856 of it are the app's in
@@ -79,6 +79,7 @@ Item {
         if (live === -1) return "The car's CarPlay picture was not found."
         if (live === -2) return "The car's CarPlay program did not answer."
         if (live === -3) return "The iPhone sent no picture."
+        if (live === -6) return "CarPlay touch input is unavailable."
         if (live === -4) return "The car has no second video decoder free."
         if (live === 1 || goLive.running || asked.running) return "Opening CarPlay."
         return "The iPhone is connected."
