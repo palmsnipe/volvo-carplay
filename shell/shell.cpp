@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.5 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.7 on 2026-12-29. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -57,6 +57,7 @@ static const unsigned shell_data[] = {
 
 extern "C" int carplay_allow_full_request(void);
 extern "C" void carplay_preview_closing(int closing);
+extern "C" void carplay_press_at(unsigned point);
 extern "C" int carplay_camera_ready(void);
 extern "C" int carplay_camera_consume(void);
 class ViewShell;
@@ -211,10 +212,10 @@ public:
   {
     if (!a || !a[1] || !a[2]) return;
     int what = *(int *)a[1], v = *(int *)a[2];
-    LOG("[view] command %d, %d", what, v);
+    if (what != 3) LOG("[view] command %d, %d", what, v);
     if (what == 1) carplay_resize();
     else if (what == 2) carplay_show(v);
-    else if (what == 3) carplay_press();
+    else if (what == 3) carplay_press_at((unsigned)v);
     else if (what == 4) dim_map(v);
     else if (what == 5) dim_way(v);
     else if (what == 7) bench_command(v);

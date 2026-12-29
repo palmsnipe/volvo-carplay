@@ -33,6 +33,8 @@ STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlast
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
+STORIES.extend(("presslate", "presslate_new", "pressnear", "pressolder", "pressbefore",
+                "presswrap", "pressreuse", "presshide", "pressrapid", "presslost", "presscamera"))
 STORIES.extend(("touchslow", "touchhide", "touchmissing", "touchmissing_new", "touchdll", "touchobject", "touchcancel"))
 STORIES.extend(("redraw", "redraw_new", "redrawcamera", "redrawdim", "redrawlate", "redrawhold",
                 "redrawhide", "redrawcall", "redrawstill", "redrawreverse", "redrawchanging", "redrawsilent", "redrawdirect"))
@@ -1788,7 +1790,7 @@ def faster():
 
 def tap(x=300, y=400, told=True):
     Car.touches.clear(); Car.touch(1, (x, y), (x, y)); advance(3)
-    if told: press(3, 1)
+    if told: press(3, y * 1024 + x)
     advance(700); return Car.touches == [(1, x - 10, y - 56), (0, x - 10, y - 56)]
 
 
@@ -1845,6 +1847,52 @@ def touchmissing():
 
 
 touchcancel = touchdll = touchobject = touchmissing
+
+
+# Northline 0.4.7. A page press and its platform samples can arrive in either order.
+def presslate():
+    global now
+    connected(); live(); advance(320)
+    if STORY in ("presswrap", "pressreuse"):
+        now = (int(now) // 65536 + 1) * 65536 - 504
+        advance(300)
+    old = (300, 400) if STORY == "pressolder" else (525, 230)
+    Car.touch(7 if STORY == "pressreuse" else 9, old, old)
+    advance(42 if STORY == "pressnear" else 200)
+    check("unclaimed tap stays with Sensus", not Car.fingers and not Car.touches)
+    target = (300, 400)
+    if STORY == "pressbefore":
+        Car.touch(7, target, target)
+        advance(36)
+    press(3, 400 * 1024 + 300)
+    if STORY == "presshide":
+        place(2); advance(500)
+    if STORY == "presscamera":
+        Car.menu(0); advance(200)
+    advance(16)
+    if STORY != "pressbefore":
+        check("no older tap has been replayed", not Car.fingers and not Car.touches, (Car.fingers, Car.touches))
+        if STORY != "presslost": Car.touch(7, target, target)
+    advance(650)
+    if STORY in ("presshide", "presslost", "presscamera", "pressreuse"):
+        check("a canceled, ambiguous or missing tap delivers nothing", not Car.fingers and not Car.touches, (Car.fingers, Car.touches))
+    else:
+        check("only the intended finger reaches CarPlay",
+              Car.fingers == [7] and Car.touches == [(1, 290, 344), (0, 290, 344)], (Car.fingers, Car.touches))
+    if STORY in ("presslost", "pressreuse"):
+        check("a later valid tap works", tap(), Car.touches)
+
+
+pressreuse = pressnear = pressolder = pressbefore = presswrap = presshide = presslost = presscamera = presslate
+
+
+def pressrapid():
+    connected(); live(); advance(300)
+    for x in (150, 630, 150):
+        press(3, 320 * 1024 + x); advance(12)
+        Car.touch(1, (x, 320), (x, 320)); advance(50)
+    check("three rapid taps land separately", Car.fingers == [1, 1, 1] and
+          Car.touches == [(d, x - 10, 264) for x in (150, 630, 150) for d in (1, 0)], Car.touches)
 
 
 def clock():

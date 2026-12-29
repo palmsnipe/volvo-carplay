@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.6 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.7 on 2026-12-29. See NOTICE.txt.
 // Northline - the page: how things stand, one button, and the place for the iPhone's picture. From Lysview, with all else taken out.
 //
 // The window covers all 768 x 1024 pixels, see-through; shell/shell.cpp sets the properties below. 748 x 856 of it are the app's in
@@ -224,6 +224,18 @@ Item {
             Text { anchors.centerIn: parent; color: T.text; font.pixelSize: 30
                    text: plane.testState === 2 ? Math.max(0, 60 - plane.testSeconds) + "s" : plane.drawRate < 0 ? "–" : plane.drawRate.toString() }
         }
-        MouseArea { objectName: "touch"; anchors.fill: parent; enabled: plane.showing; onPressed: if (plane.full) plane.command(3, 1); onClicked: if (!plane.full) plane.toFull() }
+        MouseArea {
+            objectName: "touch"
+            anchors.fill: parent
+            enabled: plane.showing
+            onPressed: {
+                if (plane.full) {
+                    var xScreen = Math.floor(mouse.x + plane.safeX)
+                    var yScreen = Math.floor(mouse.y + plane.safeY)
+                    plane.command(3, yScreen * 1024 + xScreen)
+                }
+            }
+            onClicked: if (!plane.full) plane.toFull()
+        }
     }
 }

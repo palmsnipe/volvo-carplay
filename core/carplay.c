@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.6 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.7 on 2026-12-29. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -17,7 +17,7 @@
 #include "h264.h"
 
 volatile int carplay_lent, carplay_route, carplay_link, carplay_size, carplay_live, carplay_x, carplay_y, carplay_w, carplay_h;
-static volatile int wanted, full, new_size, presses, ending;      /* from the page. ending 1: the app is being closed, 2: all is put back */
+static volatile int wanted, full, new_size, ending;      /* from the page. ending 1: the app is being closed, 2: all is put back */
 
 /* ---- DiPO.exe's memory. It is always loaded at 0x10000 ---- */
 enum { CODE = 0x1E000, CODE_BYTES = 0x1A000 };         /* the functions that were read */
@@ -1150,13 +1150,40 @@ static int (*finger_call(void))(BYTE, const u32 *, u32)
 static u32 whole(u32 time) { u32 now = GetTickCount() + 1000; return now - (u16)(now - time); }
 static int apart(u32 a, u32 b) { int d = (int)(a - b); return d < 0 ? -d : d; }
 
+/* Publish the timestamp and point together so a later press cannot inherit the
+ * previous one's samples. Screen coordinates fit in two bytes at 4 px precision.
+ * Keep these values in memory only. A zero word means no pending press. */
+static u32 pending_press;
+void carplay_press_at(u32 point)
+{
+  u32 x = point & 1023, y = point >> 10;
+  if (point != 1 && (x >= 768 || y >= 1024)) return;
+  u32 cell = point == 1 ? 0xffff : (x >> 2) | ((y >> 2) << 8);
+  __atomic_store_n(&pending_press, (cell << 16) | (u16)GetTickCount(), __ATOMIC_RELEASE);
+}
+
+static int consume_press(u32 press)
+{
+  return !press || __atomic_compare_exchange_n(&pending_press, &press, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static int matches_press(u32 press, const touch *f)
+{
+  int gap = (int)(u16)(f->time - press);
+  if (gap > 32767) gap -= 65536;
+  if (gap < -96 || gap > 120) return 0;
+  if ((press >> 16) == 0xffff) return 1;               /* original Core API has no position */
+  u32 x = ((press >> 16) & 255) * 4 + 2, y = (press >> 24) * 4 + 2;
+  return f->x < 768 && f->y < 1024 && apart(f->x, x) <= 24 && apart(f->y, y) <= 24;
+}
+
 /* A touch is passed on when the page says that it was pressed. The unit does not tell the page of every swipe, so one that begins on the
  * picture is passed on without that; a tap is not, as it may be meant for something of the unit's over the picture. */
 static DWORD fingers(void *unused)
 {
   static touch t[64];
   int (*name_finger)(BYTE, const u32 *, u32) = 0;
-  int done = 0, waits = 0, named = 0, mode = PLACE_NONE;
+  int named = 0, mode = PLACE_NONE;
   u32 before = 0, named_at = 0;
   (void)unused;
   touch_stack(4);
@@ -1167,39 +1194,43 @@ static DWORD fingers(void *unused)
       name_finger = finger_call();
       __atomic_store_n(&touch_state, name_finger ? TOUCH_OK : TOUCH_FAILED, __ATOMIC_RELEASE);
     }
+    u32 press = __atomic_load_n(&pending_press, __ATOMIC_ACQUIRE);
     if (__atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE)) {
-      mode = PLACE_NONE; done = presses; waits = 0; continue;
+      mode = PLACE_NONE; consume_press(press); continue;
     }
-    if (full != mode) { mode = full; done = presses; waits = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
-    if (carplay_live != LIVE_YES || !name_finger) { waits = 0; done = presses; continue; }
-    if (full != PLACE_FULL) { waits = 0; done = presses; continue; }      /* in the tile a tap is for the page, and a swipe for the unit */
-    int pressed = done != presses;
+    if (full != mode) { mode = full; consume_press(press); press = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
+    if (carplay_live != LIVE_YES || !name_finger) { consume_press(press); continue; }
+    if (full != PLACE_FULL) { consume_press(press); continue; }      /* in the tile a tap is for the page, and a swipe for the unit */
+    if (press && (u16)(GetTickCount() - press) > 400) { consume_press(press); continue; }
     thread = word(is.input + 8);
     if (thread && peek(thread + 0x100, k, 16) && !k[0]) {
       n = (int)(k[3] - k[2]) / (int)sizeof(touch);
       if (n < 1 || n > 64 || !peek(k[2], t, (u32)n * sizeof(touch))) n = 0;
     }
-    if (k[0]) { done = presses; waits = 0; continue; } /* one is being passed on, and all further ones of that number */
+    if (k[0]) { consume_press(press); continue; } /* one is being passed on, and all further ones of that number */
     for (i = n - 1; i >= 0 && t[i].finger == t[n - 1].finger && (!before || (int)(whole(t[i].time) - before) > 0); i--) {
       if (t[i].down) from = i; else if (from >= 0) break;      /* the touch before, of the same number */
     }
     if (from >= 0 && (int)(now - whole(t[from].time)) > 1500) from = -1;      /* an old one, that was not for the picture */
     int swipe = 0;
-    if (from >= 0 && !pressed && now - named_at > 100) {       /* until then DiPO.exe may still have what was just passed on */
+    if (from >= 0 && press && !matches_press(press, &t[from])) continue;
+    if (from >= 0 && !press && now - named_at > 100) {       /* until then DiPO.exe may still have what was just passed on */
       const touch *f = &t[from];
       for (i = from + 1; i < n; i++) if (t[i].down && apart(t[i].x, f->x) + apart(t[i].y, f->y) > 24) swipe = 1;
       /* what is outside the picture is kept as "up, in its corner": this one came in from there */
       if (from && !f[-1].down && f[-1].x == (u32)carplay_x && f[-1].y == (u32)carplay_y && whole(f->time) - whole(f[-1].time) < 60) swipe = 0;
     }
-    if (from < 0 || (!pressed && !swipe)) {
-      if (pressed && ++waits > 50) {
-        LOGD("[touch] a press that DiPO.exe does not have; %d kept, the last one %u ms ago, clock %u", n, n ? now - whole(t[n - 1].time) : 0, now);
-        done = presses; waits = 0;
-      }
-      continue;
-    }
-    before = whole(t[n - 1].time); named_at = now; done = presses; waits = 0;
-    if (!named++) log_sync();
+    if (from < 0 || (!press && !swipe)) continue;
+    /* The factory interface selects every retained sample of this finger
+     * with a raw time >= the start. Never replay the previous cycle. */
+    for (i = 0; i < from; i++)
+      if (t[i].finger == t[from].finger && t[i].time >= t[from].time) break;
+    if (i < from) { consume_press(press); continue; }
+    if (!named) log_sync();
+    if (full != PLACE_FULL || carplay_live != LIVE_YES ||
+        __atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE) ||
+        press != __atomic_load_n(&pending_press, __ATOMIC_ACQUIRE) || !consume_press(press)) continue;
+    before = whole(t[n - 1].time); named_at = now; named = 1;
     /* shortcut: of a touch during which the 16 bits begin anew, what came after that and before this call is left out; matters once in thousands */
     int e = name_finger(1, &t[from].finger, t[from].time);
     LOGD("[touch] delivered %d, %d kept%s", e, n, swipe ? ", swipe" : "");
@@ -1221,7 +1252,7 @@ void carplay_on(int place)
   if (place == PLACE_NONE) cancel_camera();
   full = place;
 }
-void carplay_press(void) { presses++; }
+void carplay_press(void) { carplay_press_at(1); }
 void carplay_end(void)
 {
   display_show(0);                                     /* the driver display is the car's again */

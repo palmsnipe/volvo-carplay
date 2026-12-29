@@ -90,3 +90,9 @@ Added a bounded touch readiness check, a retry prompt and ARM and Qt
 regressions. Thanks to ZsomborRajki for identifying the failure mode
 in iPlayView. Northline implements its own check on the input thread.
 https://github.com/ZsomborRajki/iPlayView/pull/10
+
+Northline 0.4.7, 2026-12-29. Changes by palmsnipe.
+Match fullscreen presses against recent touch samples near the same
+screen position. Discard ambiguous finger history at clock rollover.
+Thanks to ZsomborRajki for the stale touch reproduction in iPlayView.
+https://github.com/ZsomborRajki/iPlayView/issues/14
