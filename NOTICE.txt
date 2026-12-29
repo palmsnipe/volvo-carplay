@@ -128,3 +128,8 @@ Wired connection timeout reset and ARM tests inspired by alew3's
 phone replacement scenario in CarPlay Core PR #8.
 https://github.com/nis057489/Sensus-CarPlay-Core/pull/8
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/1d4c4c5c0a2750b736f24a9ad06d7c6824650395
+
+Northline 0.4.14, 2026-12-29. Changes by palmsnipe.
+Independent tile and fullscreen request safeguards and tests inspired by
+ZsomborRajki's iPlayView PR #68 and its review of stale widget state.
+https://github.com/ZsomborRajki/iPlayView/pull/68

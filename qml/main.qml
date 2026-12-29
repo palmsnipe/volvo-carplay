@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.7 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.14 on 2026-12-29. See NOTICE.txt.
 // Northline - the page: how things stand, one button, and the place for the iPhone's picture. From Lysview, with all else taken out.
 //
 // The window covers all 768 x 1024 pixels, see-through; shell/shell.cpp sets the properties below. 748 x 856 of it are the app's in
@@ -43,21 +43,27 @@ Item {
     property bool showing: shown && live === 2
 
     // ---- by itself: CarPlay in the tile and in full view, and the way from one to the other ----
+    property bool transitioning: false
     property bool fresh: true                     // not in full view since the app was opened
     property bool opening: false                  // just opened: goes to full view as soon as an iPhone is there
     onLayoutStateChanged: {
         if (layoutState === 2) { fresh = true; opening = false }
-        else if (layoutState === 3) { if (fresh && !opening) { opening = true; patience.restart(); if (car === 2) goFull.restart() } }
+        else if (layoutState === 3) { if (fresh && !opening) { opening = true; patience.restart() } }
         else if (layoutState === 4) { fresh = false; opening = false }
     }
     onShownChanged: if (shown) goLive.restart(); else { goLive.stop(); command(2, 0) }
     onCarChanged: {
         if (car !== 2) return
-        if (opening) goFull.restart()
         if (shown) goLive.restart()
     }
     Timer { id: patience; interval: 120000; onTriggered: plane.opening = false }      // an iPhone that comes much later does not take the screen
-    Timer { id: goFull; interval: 400; onTriggered: if (plane.opening && plane.layoutState === 3) plane.toFull() }      // the unit is still moving the tile
+    // A change of widget state or an unplug cancels the pending timer.
+    // Start a fresh wait only while this opening still owns the tile.
+    Timer {
+        interval: 700
+        running: plane.opening && plane.layoutState === 3 && !plane.transitioning && plane.car === 2
+        onTriggered: if (plane.opening && plane.layoutState === 3 && !plane.transitioning && plane.car === 2) plane.toFull()
+    }
     Timer { id: goLive; interval: 500; onTriggered: if (plane.shown && plane.live < 1) plane.show() }
     Timer { id: asked; interval: 1000 }           // until the answer is here, there is no button to press
     function toFull() { opening = false; fullScreenAsked() }

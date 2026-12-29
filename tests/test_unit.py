@@ -45,6 +45,7 @@ STORIES.extend(("presslate", "presslate_new", "pressnear", "pressolder", "pressb
 STORIES.extend(("touchslow", "touchhide", "touchmissing", "touchmissing_new", "touchdll", "touchobject", "touchcancel"))
 STORIES.extend(("redraw", "redraw_new", "redrawcamera", "redrawdim", "redrawlate", "redrawhold",
                 "redrawhide", "redrawcall", "redrawstill", "redrawreverse", "redrawchanging", "redrawsilent", "redrawdirect"))
+STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -2133,6 +2134,39 @@ def again():
     press(1, 1); advance(600); check("and a tap sets it", picture_size() == Car.OURS)
     check("manual retry re-arms guard", os.path.exists(real(HOME + "data\\full-try")))
     advance(12000); to = real("\\UH3\\Northline-logs\\Run001"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (1, 4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
+
+
+def fullturn():
+    connected(); live(); place(3); advance(800)
+    emit("notifyWillSetWidgetState()"); advance(850)
+    emit("fullScreenAsked()")
+    check("no expansion in a pending widget transaction",
+          props.get("transitioning") == 1 and not full_requests, full_requests)
+    emit("notifyDidSetWidgetState()"); advance(750)
+    emit("fullScreenAsked()")
+    check("after the acknowledgement one tap still works",
+          props.get("transitioning") == 0 and len(full_requests) == 1, full_requests)
+
+
+def fulllate():
+    global layout
+    connected(); live(); place(3); advance(7000)
+    layout = (0, 0, 0, 0, 0, 0, 2)
+    emit("fullScreenAsked()")
+    check("a silent close wins over a queued request",
+          props["layoutState"] == 2 and not full_requests, full_requests)
+
+
+def fullwatch():
+    global layout
+    connected(); live(); place(3); advance(7000)
+    emit("fullScreenAsked()")
+    layout = (10, 56, 748, 856, 10, 56, 4)
+    advance(600)
+    check("a silent grant after a long tile session updates the layout once",
+          props["layoutState"] == 4 and len(full_requests) == 1, (props["layoutState"], full_requests))
+    emit("fullScreenAsked()")
+    check("a queued second tap cannot request an already granted view", len(full_requests) == 1, full_requests)
 
 
 def tile():

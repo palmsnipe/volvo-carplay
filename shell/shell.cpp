@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.7 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.14 on 2026-12-29. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -134,6 +134,7 @@ public:
   {
     LOG("[view] notifyWillSetWidgetState");
     changing = true;
+    set("transitioning", 1);
     stalledSamples = 0;
     /* Some layouts already report a closing tile here. Let the worker
      * undo a provisional size before a phone connects during the change.
@@ -153,6 +154,7 @@ public:
     applyLayout();
     carplay_preview_closing(0);
     sysui->reportDidSetWidgetStateCompleted(QIVIBuiltInSystemUI::DrawingResultFirstDrawCompleted);
+    if (!changing) set("transitioning", 0);
     watch();
   }
 
@@ -183,9 +185,15 @@ public:
 
   void onFull()
   {
+    if (!sysui || changing) return;
+    // A late tap can outlive the layout watch. Read the current tile before
+    // asking, then watch for a grant even if no widget signal follows.
+    applyLayout();
+    if (changing || !allowed || last.layoutState != 3 || last.width <= 0 || last.height <= 0) return;
     if (!carplay_allow_full_request()) return;           /* opening timer or tile tap underneath a camera */
     LOG("[view] full screen asked for");
-    if (sysui) sysui->requestFullScreenView();
+    sysui->requestFullScreenView();
+    watch();
   }
 
   void resumeAfterCamera()
