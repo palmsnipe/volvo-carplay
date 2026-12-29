@@ -1,0 +1,65 @@
+## 0.4.15
+
+- Reduced OpenGL calls for direct and shared video. The simulator verified texture handling. Actual frame rate and touch latency remain unmeasured.
+- Added this page and version history for Homebrew 1.7.
+- Bench testing only. The Park Assist report remains unresolved.
+
+## 0.4.14
+
+Wait for the Home tile to settle before requesting fullscreen. Recognize a fullscreen grant even if the usual notification is missing.
+
+## 0.4.13
+
+Reset the connection timeout when switching phones.
+
+## 0.4.12
+
+Keep up to nine previous diagnostic sessions within a shared storage limit.
+
+## 0.4.11
+
+Check both video textures and fall back to uploads if EGL drawing fails.
+
+## 0.4.10
+
+Restore the factory layout after closing Northline and unplugging.
+
+## 0.4.9
+
+Skip frames the decoder marks as damaged.
+
+## 0.4.8
+
+Stop submitting video from a session that has ended.
+
+## 0.4.7
+
+Reject stale or ambiguous touch samples.
+
+## 0.4.6
+
+Check touch availability before starting playback.
+
+## 0.4.5
+
+Recover from a missed video notification.
+
+## 0.4.4
+
+Improve timer recovery and diagnostic writes.
+
+## 0.4.3
+
+Skip incomplete decoder frames.
+
+## 0.4.2
+
+Improve factory handoff, startup and video recovery.
+
+## 0.4.1
+
+Improve fullscreen reconnection and driver map cleanup.
+
+## 0.4.0
+
+Fullscreen wired CarPlay with optional driver display support.

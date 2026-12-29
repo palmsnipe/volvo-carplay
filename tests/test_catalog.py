@@ -25,6 +25,18 @@ def without_link_time(data):
 
 
 class Catalog(unittest.TestCase):
+    def test_homebrew_page(self):
+        app, = json.loads((ROOT / "spappstore.json").read_bytes())["apps"]
+        for key, filename in (("page", "README.md"), ("changes", "CHANGELOG.md")):
+            self.assertEqual(app[key], f"pages/{PACKAGE}/{filename}")
+            data = (ROOT / app[key]).read_bytes()
+            self.assertLess(len(data), 65536)
+            self.assertIn("Bench testing only", data.decode("utf-8"))
+        changes = (ROOT / app["changes"]).read_text(encoding="utf-8").splitlines()
+        archive = json.loads((ROOT / "archive.json").read_bytes())
+        self.assertEqual([line for line in changes if line.startswith("## ")],
+                         ["## " + v["version"] for v in [app, *app["versions"], *archive]])
+
     def test_release(self):
         catalog = json.loads((ROOT / "spappstore.json").read_bytes())
         self.assertIs(catalog["discoverable"], False)

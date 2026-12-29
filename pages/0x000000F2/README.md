@@ -1,0 +1,17 @@
+# Northline
+
+**Bench testing only. Postpone in-car testing.** A 2019 XC40 owner running Lysview reported a head-unit reboot and later loss of engine and instrument display operation following repeated Park Assist alerts. The cause remains unknown. Northline uses related code.
+
+## Wired CarPlay for Sensus IHU 3.2
+
+Northline uses the factory CarPlay connection. It requires working wired CarPlay and a compatible IHU 3.2 software build. Use only one fullscreen player. Leave automatic startup off.
+
+- Connect an iPhone and open Northline for a 748 x 856 view.
+- Home shows the lower part of the same video. Tap the tile to return to fullscreen.
+- The driver map is optional and off by default. It requires compatible navigation hardware. Open the tile with the phone disconnected to see the settings and diagnostics.
+
+## Before updating
+
+Save any logs you need. A fallback installation can lose app data if Homebrew cannot restore its data folder. Switching versions requires a working Homebrew installation.
+
+Read the limitations and recovery notes at github.com/palmsnipe/volvo-carplay before bench testing.

@@ -45,6 +45,7 @@ STORIES.extend(("presslate", "presslate_new", "pressnear", "pressolder", "pressb
 STORIES.extend(("touchslow", "touchhide", "touchmissing", "touchmissing_new", "touchdll", "touchobject", "touchcancel"))
 STORIES.extend(("redraw", "redraw_new", "redrawcamera", "redrawdim", "redrawlate", "redrawhold",
                 "redrawhide", "redrawcall", "redrawstill", "redrawreverse", "redrawchanging", "redrawsilent", "redrawdirect"))
+STORIES.extend(("glunits", "glunits_new", "glunitsfail"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
@@ -228,7 +229,8 @@ class GLError:
     error = reject = failures = 0
     planes = set()
     bound = {}
-    unit = 0
+    unit = 0x84C0
+    selections = bindings = queries = 0
     draws_without_pair = 0
     alignment = 8
     changes = 0
@@ -566,6 +568,10 @@ def on_call(_uc, at, _size, _):
         GLError.changes += 1
     elif n == "glGetIntegerv" and arg(0) == 0x0CF5 and STORY.startswith("gl"):
         w32(arg(1), GLError.alignment)
+    elif n == "glGetIntegerv" and arg(0) == 0x84E0: w32(arg(1), GLError.unit)
+    elif n == "glGetIntegerv" and arg(0) == 0x8069:
+        GLError.queries += 1
+        w32(arg(1), GLError.bound.get(GLError.unit, 0))
     elif n == "glGetIntegerv": w32(arg(1), *((0, 0, 768, 1024) if arg(0) == 0x0BA2 else (4,) if arg(0) == 0x0CF5 else (7,)))
     elif n in ("glGetString", "eglQueryString"):       # a long list, as real ones are
         t = b" ".join(b"GL_TEST_extension_%d" % i for i in range(60)) + (b" GL_OES_EGL_image" if STORY in ("eglfirst", "benchmark") else b"") + b"\0"; r = alloc(len(t)); uc.mem_write(r, t)
@@ -574,8 +580,11 @@ def on_call(_uc, at, _size, _):
     elif n == "glGetVertexAttribiv": w32(arg(2), 0)
     elif n in ("glCreateShader", "glCreateProgram"): r = 5
     elif n == "glGenTextures": drawn["textures"] = drawn.get("textures", 10) + 1; assert arg(0) == 1; w32(arg(1), drawn["textures"])
-    elif n == "glActiveTexture": GLError.unit = arg(0)
+    elif n == "glActiveTexture":
+        GLError.unit = arg(0)
+        GLError.selections += 1
     elif n == "glBindTexture":
+        GLError.bindings += 1
         drawn["bound"] = GLError.bound[GLError.unit] = arg(1)
     elif n == "glFinish": drawn["finished"] = drawn.get("finished", 0) + 1
     elif n == "glGetError":
@@ -2606,6 +2615,38 @@ def glluma():
 
 
 glchroma = glrepeat = glluma
+
+
+def glunits():
+    # Different Qt texture bindings on every window. No fixed assumptions
+    # about which texture unit the scene graph left active.
+    gl = GLError
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000)
+    check("direct images settled", drawn["shared"] and Share.seen[-1] < Share.AT)
+    for index in (0, 1, 3):
+        original = {0x84C0 + i: 800 + 10 * index + i for i in range(4)}
+        gl.unit, gl.bound = 0x84C0 + index, original.copy()
+        gl.selections = gl.bindings = gl.queries = 0
+        n = drawn["n"]
+        if STORY == "glunitsfail":
+            gl.reject = -1
+        advance(2000)
+        count = drawn["n"] - n
+        check("Qt active unit and bindings restored from unit %d" % index,
+              gl.unit == 0x84C0 + index and gl.bound == original, (gl.unit, gl.bound))
+        if STORY == "glunitsfail":
+            check("EGL failure returns to paired uploads", gl.failures == 1 and not drawn["shared"] and count > 90)
+            break
+        check("steady direct frames on unit %d" % index, count >= 115 and drawn["shared"], count)
+        calls = gl.selections, gl.queries, gl.bindings
+        check("only select and restore the first unit when needed",
+              calls == (count * (2 if index else 0), count, 2 * count), (count, calls))
+        print("texture calls from unit %d for %d frames: %r" % (index, count, calls))
+    end_it()
+    check("no early buffer reuse or leaked images", not Share.failed and not Share.images and not Share.pieces)
+
+
+glunitsfail = glunits
 
 
 def gldirect():

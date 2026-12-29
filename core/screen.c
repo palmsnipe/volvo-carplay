@@ -1,4 +1,4 @@
-// Northline 0.4.11 · palmsnipe 2026-12-29. Adapted from CarPlay Core.
+// Northline 0.4.15 · palmsnipe 2026-12-29. Adapted from CarPlay Core.
 // First-connection EGL preference and presentation checks inspired by Shrimpwoo CP16/17.
 #include "benchmark.h"
 /* screen.c - the iPhone's picture, two OpenGL ES 2 textures (brightness, and colour in pairs), drawn over Qt's own drawing.
@@ -507,12 +507,14 @@ static void draw(void)
   glGetIntegerv(PROGRAM, &prog);
   glGetIntegerv(ARRAY_BINDING, &buffer);
   glGetIntegerv(ACTIVE, &unit);
-  /* EGL images are already populated. Only client-memory uploads
-   * need to save, set and restore Qt's GL_UNPACK_ALIGNMENT. */
-  if (which < 0) glGetIntegerv(ALIGNMENT, &align);
-  glActiveTexture(TEXTURE0 + 1);
-  glGetIntegerv(TEX_BINDING, &bound1);
-  glActiveTexture(TEXTURE0);
+  /* EGL images use only unit zero. Only a two-plane upload touches
+   * unit one and Qt's unpack alignment. Read Qt's state anew each draw. */
+  if (which < 0) {
+    glGetIntegerv(ALIGNMENT, &align);
+    if (unit != TEXTURE0 + 1) glActiveTexture(TEXTURE0 + 1);
+    glGetIntegerv(TEX_BINDING, &bound1);
+  }
+  if (which < 0 || unit != TEXTURE0) glActiveTexture(TEXTURE0);
   glGetIntegerv(TEX_BINDING, &bound);
   glGetVertexAttribiv(0, ATTRIB_ENABLED, &attrib);
   for (int i = 0; i < 5; i++) if ((on[i] = glIsEnabled(switches[i]))) glDisable(switches[i]);
@@ -530,7 +532,6 @@ static void draw(void)
       const float size[2] = { (float)cw, (float)ch }, of[2] = { (float)(which >= SHARES ? direct_rows : SHARE_ROWS), (float)((which >= SHARES ? direct_rows : SHARE_ROWS) * 3 / 2) };
       glUniform2fv(d->size, 1, size);
       glUniform2fv(d->rows, 1, of);
-      glActiveTexture(TEXTURE0);
       glBindTexture(TEXTURE_2D, which >= SHARES ? direct[which - SHARES].texture : shared_y[which]);
     } else {
       if (fresh && way_now != ONE) in_set = (in_set + 1) % SETS;
@@ -612,12 +613,16 @@ skipped:
 restore:
   if (!attrib) glDisableVertexAttribArray(0);
   for (int i = 0; i < 5; i++) if (on[i]) glEnable(switches[i]);
-  if (which < 0) glPixelStorei(ALIGNMENT, align);
-  glActiveTexture(TEXTURE0 + 1);
-  glBindTexture(TEXTURE_2D, (unsigned)bound1);
-  glActiveTexture(TEXTURE0);
+  /* Both draws and the EGL probes leave unit zero selected. Restore
+   * according to this frame even if the next one will use a fallback. */
+  if (which < 0) {
+    glPixelStorei(ALIGNMENT, align);
+    glActiveTexture(TEXTURE0 + 1);
+    glBindTexture(TEXTURE_2D, (unsigned)bound1);
+    glActiveTexture(TEXTURE0);
+  }
   glBindTexture(TEXTURE_2D, (unsigned)bound);
-  glActiveTexture((unsigned)unit);
+  if (unit != TEXTURE0) glActiveTexture((unsigned)unit);
   glBindBuffer(ARRAY_BUFFER, (unsigned)buffer);
   glUseProgram((unsigned)prog);
   glViewport(view[0], view[1], view[2], view[3]);

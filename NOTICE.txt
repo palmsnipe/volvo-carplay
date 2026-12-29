@@ -133,3 +133,10 @@ Northline 0.4.14, 2026-12-29. Changes by palmsnipe.
 Independent tile and fullscreen request safeguards and tests inspired by
 ZsomborRajki's iPlayView PR #68 and its review of stale widget state.
 https://github.com/ZsomborRajki/iPlayView/pull/68
+
+Northline 0.4.15, 2026-12-29. Changes by palmsnipe.
+Independent EGL texture state optimization and ARM tests informed by
+ZsomborRajki's iPlayView PR #85. Homebrew page format from aaayd's
+SPAppstore 1.7.0 repository guide.
+https://github.com/ZsomborRajki/iPlayView/pull/85
+https://github.com/aaayd/SPAppstore/blob/1.7.0/docs/repositories.md
