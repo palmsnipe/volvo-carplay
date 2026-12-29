@@ -78,3 +78,9 @@ Added a Qt timer fallback and recovery for short log writes, delayed
 flushes and run number rollover. Independent implementation and ARM
 regressions informed by Aegon1113's Lysview Pure 0.2.15 findings.
 https://github.com/Aegon1113/Lysview-Pure/commit/f2a913dfde66757fb0437cec47c1c308bc224625
+
+Northline 0.4.5, 2026-12-29. Changes by palmsnipe.
+Added independent recovery and ARM tests for a missed Qt picture
+notification. Thanks to armaganozturk2 for the Lysview Dual D04
+discussion of decoded frames arriving without matching draw progress.
+https://github.com/Zephyre195/lysviewv2.0/pull/11

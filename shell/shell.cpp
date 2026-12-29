@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.4 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.5 on 2026-12-29. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -133,6 +133,7 @@ public:
   {
     LOG("[view] notifyWillSetWidgetState");
     changing = true;
+    stalledSamples = 0;
     /* Some layouts already report a closing tile here. Let the worker
      * undo a provisional size before a phone connects during the change.
      * Do not move the view or interrupt an established session. */
@@ -157,6 +158,14 @@ public:
   /* A picture of the phone has been decoded: reason to draw the window again. In the window's thread. The mark goes first, so that a
    * picture which comes during this gives a signal of its own. */
   void onPicture()
+  {
+    // A delivered signal permits recovery of a later, separate stall.
+    if (retriedNotice) retriedNotice = false;
+    if (stalledSamples) stalledSamples = 0;
+    updatePicture();
+  }
+
+  void updatePicture()
   {
     __atomic_store_n(&coming, 0, __ATOMIC_SEQ_CST);
     if (shown && allowed && seen != video_pictures) { seen = video_pictures; view->quickWindow()->update(); }
@@ -326,6 +335,46 @@ private:
     }
   }
 
+  // The decoder coalesces notifications while one is queued. If Qt drops
+  // that event, no later frame can wake the window. Sample on the existing
+  // status tick. Recover only when decoding keeps progressing, no fresh
+  // picture is drawn and the same notification has remained outstanding.
+  unsigned watchedPictures = 0, watchedDraws = 0, stalledSamples = 0;
+  bool retriedNotice = false;
+  void checkPictureNotice()
+  {
+    if (!shown || !allowed || changing || last.layoutState != 4 ||
+        carplay_lent == 1 || carplay_link != LINK_PHONE || carplay_live != LIVE_YES ||
+        !video_came || retriedNotice || !__atomic_load_n(&coming, __ATOMIC_SEQ_CST)) {
+      if (stalledSamples) stalledSamples = 0;
+      return;
+    }
+    unsigned pictures = video_pictures, draws = screen_drawn;
+    bool progress = pictures != watchedPictures && draws == watchedDraws;
+    watchedPictures = pictures;
+    watchedDraws = draws;
+    if (!progress || seen == pictures) {
+      stalledSamples = 0;
+      return;
+    }
+    // Nine consecutive samples span about 1.6 s (2 s on the slow timer).
+    // Clear the pending flag once. A delayed signal is harmless because
+    // updatePicture checks the picture number. Never request a layout here.
+    if (++stalledSamples < 9) return;
+    stalledSamples = 0;
+    // SysUI may have left fullscreen without notifying us. Never move or
+    // raise the window in response to a stall.
+    if (sysui) {
+      SystemUI_LayoutInfo current = sysui->getWidgetAttribute();
+      if (current.layoutState != 4 || current.x != last.x || current.y != last.y ||
+          current.width != last.width || current.height != last.height) return;
+    }
+    if (changing || carplay_lent == 1 || carplay_live != LIVE_YES || screen_drawn != draws) return;
+    retriedNotice = true;
+    LOG("[view] stalled picture notification, requesting one redraw");
+    updatePicture();
+  }
+
   void onBeat()
   {
     if (!firstReported && frameCount()) {
@@ -338,6 +387,7 @@ private:
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
     if (beat && beats++ % 20) return;
     resumeAfterCamera();
+    checkPictureNotice();
     bench_tick(allowed && shown && last.layoutState == 4);
     if (published[7] != bench_state()) updateBadge();
     publish(11, "mapResult", dim_report());
@@ -381,6 +431,7 @@ private:
   {
     if (on == allowed || (on && !loaded)) return;
     allowed = on;
+    stalledSamples = 0;
     updateBadge();
     LOG("[view] window %s", on ? "shown" : "hidden");
     if (!on) { view->window()->hide(); return; }

@@ -33,6 +33,8 @@ STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlast
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
+STORIES.extend(("redraw", "redraw_new", "redrawcamera", "redrawdim", "redrawlate", "redrawhold",
+                "redrawhide", "redrawcall", "redrawstill", "redrawreverse", "redrawchanging", "redrawsilent", "redrawdirect"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -202,6 +204,7 @@ work = dict.fromkeys(("wakes", "calls", "gl", "written", "uploaded", "looks", "l
 files, events, next_handle, locks, last_error, held, soon_done = {}, {}, 100, {}, 0, [], []
 attempts, log_io = [], {}
 props, links, timers, drawn, updates, tiles = {}, {}, {}, {}, 0, []
+notifications = {"drop": 0, "lost": 0}
 came, out_at, late, rows = 0, None, [], []                                   # signals on their way to the window's thread; when a picture was decoded; how long each took to be drawn
 layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
@@ -1009,7 +1012,13 @@ def advance(ms):
                 run(t, then() if then else None); ran = True
         for i, t in list(timers.items()):
             if t[1] <= now: t[1] = now + t[0]; w32(SCRATCH + 128, i); call(u32(u32(t[2]) + 24), t[2], SCRATCH + 128)
-        while came: came -= 1; emit("came()")
+        while came:
+            came -= 1
+            if notifications["drop"]:
+                notifications["drop"] -= 1
+                notifications["lost"] += 1
+            else:
+                emit("came()")
         if updates: updates = 0; emit("afterRendering()"); emit("frameSwapped()")
         if ran and any(t.wake <= now or (t.on and t.on()) for t in threads) or born or pending: continue
         if now >= end: return
@@ -1968,6 +1977,121 @@ def mapreport():
 
 
 maphidden = mapreport
+
+
+# Northline 0.4.5. Drop the queued Qt notification, never the decoder output.
+def lose_notice(count=1):
+    notifications["drop"] = count
+    missed = notifications["lost"]
+    check("a queued signal was lost", until(lambda: notifications["lost"] > missed, 200))
+
+
+def check_resume():
+    prev, decoded, requests, menu = drawn["n"], Decoder.made, list(full_requests), list(Car.says)
+    lose_notice()
+    advance(650)
+    check("decoding continues while drawing stops", Decoder.made > decoded + 8 and drawn["n"] == prev,
+          (Decoder.made - decoded, drawn["n"] - prev))
+    advance(2100)
+    check("new frames are drawing again", drawn["n"] > prev + 12, drawn["n"] - prev)
+    check("no new layout or phone request", requests == full_requests and menu == Car.says and props["live"] == 2 and Car.stream,
+          (requests, full_requests, Car.says))
+
+
+def redraw():
+    camera_live()
+    requests = list(Car.says)
+    check_resume()
+    check("the phone session never restarted", requests == Car.says)
+    check("touch still works", tap())
+
+
+def redrawsilent():
+    global layout
+    camera_live(); advance(7500)   # layout watch has stopped
+    lose_notice()
+    layout = (0, 0, 0, 0, 0, 0, 2)
+    n = drawn["n"]; advance(2700)
+    check("no retry after a silent Home transition", n == drawn["n"] and not full_requests and
+          "[view] stalled" not in the_log())
+
+
+def redrawdirect():
+    put(HOME + r"\data\share-good"); connected(); live(); advance(5000)
+    check("using direct buffers", drawn["shared"] and Share.seen[-1] < Share.AT)
+    check_resume()
+    check("the graphics kept their buffers", not Share.failed and drawn["shared"], Share.failed)
+
+
+def redrawcamera():
+    camera_live()
+    Car.menu(0); advance(900)
+    check("camera covering full view", props["lent"] == 1 and not Car.stream)
+    Car.menu(6)
+    check("the picture returns from the camera", until(lambda: props["live"] == 2 and Car.stream, 4200))
+    advance(1250)  # let the normal one-shot camera layout update finish
+    check_resume()
+    check("camera recovery made no fullscreen request", not full_requests)
+
+
+def redrawdim():
+    map_on(60); advance(1200); live()
+    check("driver map is running", until(lambda: props["dim"] == 5, 3000))
+    advance(800); check_resume()
+    check("driver map remains active", props["dim"] == 5)
+    press(4, 0); advance(800)
+    check("map release still restores the cluster", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before)
+
+
+def redrawlate():
+    camera_live(); lose_notice()
+    n = drawn["n"]; advance(700)
+    check("no intervention for a delayed signal", drawn["n"] == n)
+    emit("came()"); advance(2300)
+    check("the delayed signal is enough", drawn["n"] > n + 50 and "[view] stalled" not in the_log())
+
+
+def redrawhold():
+    camera_live(); lose_notice(1000)
+    n = drawn["n"]; advance(6400)
+    check("only one attempt during persistent signal loss", drawn["n"] == n + 1 and notifications["lost"] == 2,
+          (drawn["n"] - n, notifications["lost"]))
+    notifications["drop"] = 0
+    emit("came()"); advance(700)
+    check("delivery works again", drawn["n"] > n + 10)
+    check_resume()
+
+
+def redrawhide():
+    camera_live(); lose_notice(); advance(400); place(2); advance(400)
+    n = drawn["n"]; advance(2900)
+    check("no retry behind Home", n == drawn["n"] and not full_requests and "[view] stalled" not in the_log())
+
+
+def redrawchanging():
+    camera_live(); lose_notice(); advance(400)
+    emit("notifyWillSetWidgetState()"); advance(2700)
+    check("no recovery in a layout transaction", "[view] stalled" not in the_log() and not full_requests)
+    emit("notifyDidSetWidgetState()")
+    n = drawn["n"]; advance(2600)
+    check("video after layout settles", drawn["n"] > n + 10 and not full_requests)
+
+
+def redrawcall():
+    camera_live(); lose_notice(); advance(400)
+    Car.menu(0 if STORY == "redrawreverse" else 1); advance(400); n = drawn["n"]; advance(2600)
+    check("call or camera keeps priority", n == drawn["n"] and not full_requests and props["lent"] == 1 and
+          "[view] stalled" not in the_log(), props)
+
+
+redrawreverse = redrawcall
+
+
+def redrawstill():
+    camera_live(); lose_notice(); Car.paused = True
+    advance(250); n, decoded = drawn["n"], Decoder.made; advance(2100)
+    check("the stream is paused without disconnecting", Car.stream and Decoder.made == decoded)
+    check("a quiet stream does not trigger a retry", drawn["n"] == n and "[view] stalled" not in the_log())
 
 
 # Northline 0.4.4. Regression cases run against the packaged ARM executable.
