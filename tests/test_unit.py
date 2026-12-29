@@ -31,6 +31,8 @@ STORIES.extend(("nextphone", "mapleaves", "mapcut", "mapcomes", "mapolder", "map
 STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlasttile", "ownturn", "ownback",
                 "ownend", "ownrace", "guard_return", "guard_interrupted", "ownpreview", "owninterrupt", "owncall",
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
+STORIES.extend(("awayunplug", "awayclose", "awayunplug_new", "awayclose_new",
+                "awaybrief", "awaytile", "awayboot", "awaycover", "awayreopen", "awayguard", "awaycancel"))
 STORIES.extend(("flagstart", "flagdirect", "flagmap", "flagcamera", "flagcall"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
@@ -1790,6 +1792,87 @@ def guard_interrupted():
 def ownlasttile():
     """The first #15 startup sequence briefly showed a tile without a preview request."""
     ownlast(transient=True)
+
+
+# A closed page can stay resident. Test the next display size separately
+# from the persistent choice made by opening Volvo's CarPlay page.
+def awayclose():
+    connected(); live(); advance(800)
+    if STORY == "awayunplug":
+        Car.unplug(); advance(1800)
+        check("unplug alone keeps the open page full", picture_size() == Car.OURS)
+    Car.menu(Car.OTHER); place(2); press(2, 0); advance(1600)
+    if STORY != "awayunplug":
+        check("no change while connected", told() == Car.OURS[:4], told())
+        Car.unplug()
+    advance(1800)
+    check("idle factory layout", told_the_cars() and picture_size() == Car.UNIT, (told(), picture_size()))
+    check("no persistent factory choice from closing", not os.path.exists(real(HOME + "data\\theirs")))
+    if STORY == "awayreopen":
+        place(3); press(2, 1); advance(900)
+        check("reopening the preview prepares fullscreen", picture_size() == Car.OURS and told() == Car.OURS[:4])
+        place(2); press(2, 0); advance(1500)
+        check("closing it again keeps the preference temporary", not os.path.exists(real(HOME + "data\\theirs")))
+        place(4); advance(900); Car.connect(); advance(1500)
+        check("the next connection fills Northline", Car.size == Car.OURS[:2], Car.size)
+        return
+    Car.connect(); advance(1200)
+    check("factory view receives its own dimensions", Car.size == Car.UNIT[:2], Car.size)
+    before = Car.played; Car.menu(3); advance(3200)
+    check("the factory player draws", Car.played > before + 50, Car.played - before)
+    check("opening that page explicitly saves the choice", os.path.exists(real(HOME + "data\\theirs")))
+    Car.menu(Car.OTHER); place(4); advance(1200)
+    check("Northline can be selected again", told() == Car.OURS[:4] and not os.path.exists(real(HOME + "data\\theirs")), told())
+
+
+awayunplug = awayreopen = awayclose
+
+
+def awaybrief():
+    connected(); live(); Car.menu(Car.OTHER); Car.unplug(); place(2); press(2, 0); advance(500)
+    check("brief hide does not reset size", picture_size() == Car.OURS)
+    place(4); advance(1600)
+    check("a cancelled timeout stays cancelled", picture_size() == Car.OURS)
+
+
+def awaytile():
+    connected(); live(); Car.menu(Car.OTHER); place(3); Car.unplug(); advance(2500)
+    check("visible preview still prepares full view", told() == Car.OURS[:4], told())
+
+
+def awayboot():
+    start(); place(2); advance(4000); Car.connect()
+    check("no previous phone, no idle fallback", Car.size == Car.OURS[:2], Car.size)
+
+
+def awayguard():
+    put(HOME + "data\\full-try"); start(); place(4); advance(1000)
+    Car.connect(); advance(1600); Car.menu(Car.OTHER); place(2); Car.unplug(); advance(2300)
+    place(4); advance(1200)
+    check("idle handling cannot override interrupted startup", picture_size() == Car.UNIT)
+    check("idle handling never persisted a factory choice", not os.path.exists(real(HOME + "data\\theirs")))
+    press(1, 1); advance(1200)
+    check("manual retry still works", picture_size() == Car.OURS)
+
+
+def awaycancel():
+    connected(); live(); Car.menu(Car.OTHER); place(2); press(2, 0); advance(1700)
+    Car.unplug(); advance(600); Car.connect(); advance(1800)
+    check("prompt reconnect cancels the fallback", Car.size == Car.OURS[:2] and told() == Car.OURS[:4], told())
+    Car.unplug(); advance(650); Car.menu(1); advance(1600)
+    Car.menu(Car.OTHER); advance(650)
+    check("time under a call does not count toward the delay", picture_size() == Car.OURS)
+    advance(1100)
+    check("fresh idle period restores factory size", picture_size() == Car.UNIT)
+
+
+def awaycover():
+    connected(); live(); Car.menu(0); advance(400); place(2); Car.unplug(); advance(2000)
+    for event in (0, 1, 5, 4):
+        Car.menu(event); advance(1800)
+        check("system overlay does not select a size", picture_size() == Car.OURS and not full_requests, (event, picture_size()))
+    Car.menu(Car.OTHER); advance(1800)
+    check("idle fallback after dismissal", picture_size() == Car.UNIT, picture_size())
 
 
 def ownpreview():

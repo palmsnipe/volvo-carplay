@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.7 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.10 on 2026-12-29. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -684,7 +684,7 @@ static void map_remembered(void)
 
 /* "theirs" persists the last factory page. A tile can be visible briefly
  * during startup. Only an active preview may provisionally claim the size. */
-enum { NO_PREFERENCE, KEEP_STOCK, RESTORE_FULL };
+enum { NO_PREFERENCE, KEEP_STOCK, RESTORE_FULL, TEMPORARY_STOCK };
 static int theirs, suppressed, preview_size;
 static int preview_closing;
 void carplay_preview_closing(int closing)
@@ -858,6 +858,25 @@ static int menu_news(u32 now)
   return word(build->status) != (phase == OURS ? said : SAID_CARPLAY);
 }
 
+/* After a connected user leaves, the factory page may be the first one
+ * shown on reconnect. Only a continuously hidden, disconnected page on
+ * an ordinary menu qualifies. Never infer a choice from a system overlay. */
+static int idle_layout_due(u32 now)
+{
+  enum { HIDDEN_MS = 1000 };
+  static int had_phone, timing;
+  static u32 hidden_at;
+  if (full && is.session == 4) had_phone = 1;
+  if (!had_phone || full || phase != IDLE || is.session != 1 ||
+      carplay_link != LINK_READY || suppressed || theirs || !carplay_size ||
+      (is.status != SAID_MEDIA && is.status != SAID_OTHER)) {
+    timing = 0;
+    return 0;
+  }
+  if (!timing) { hidden_at = now; timing = 1; }
+  return now - hidden_at >= HIDDEN_MS;
+}
+
 /* alew3 #15 and the fresh-tile follow-up. A CarPlay menu value inherited
  * at startup or written while lending the display is not a new selection. */
 static void whose_page(u32 now, int closing)
@@ -873,24 +892,31 @@ static void whose_page(u32 now, int closing)
   else if (counts && !seen) { seen = 1; since = now; wait = was_here ? 1000 : 0; }
   was_here = here;
 
+  int idle = idle_layout_due(now);
+  int factory = seen && now - since >= wait;
   if (here || is.session > 1) preview_size = 0;
   if (theirs && (here || opened)) {
-    if (theirs == RESTORE_FULL) {
+    if (theirs == RESTORE_FULL || theirs == TEMPORARY_STOCK) {
       if (suppressed || (!trying && !leave_mark(L"full-try"))) return;
       trying = now | 1;
       new_size = 1;
-      preview_size = opened && is.session <= 1;
+      preview_size = opened && is.session <= 1 ? theirs : NO_PREFERENCE;
     }
     LOG("[car] Northline reopened after factory CarPlay, place %d", full);
     theirs = NO_PREFERENCE;
     no_mark(L"theirs");
-  } else if (!theirs && ((seen && now - since >= wait) || (preview_size && (!full || closing)))) {
-    LOG("[car] restoring factory CarPlay size");
-    theirs = carplay_size || new_size > 0 ? RESTORE_FULL : KEEP_STOCK;
+  } else if (!theirs && (factory || idle || (preview_size && (!full || closing)))) {
+    int temporary = !factory && (idle || preview_size == TEMPORARY_STOCK);
+    LOG("[car] restoring factory CarPlay size, temporary %d", temporary);
+    theirs = temporary ? TEMPORARY_STOCK : (carplay_size || new_size > 0 ? RESTORE_FULL : KEEP_STOCK);
     preview_size = 0;
     factory_size();
     trying = 0;
     no_mark(L"full-try");
+    if (!temporary) leave_mark(L"theirs");
+  } else if (factory && theirs == TEMPORARY_STOCK) {
+    /* Persist only a real selection of the factory page. */
+    theirs = RESTORE_FULL;
     leave_mark(L"theirs");
   }
 }

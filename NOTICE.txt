@@ -106,3 +106,8 @@ Northline 0.4.9, 2026-12-29. Changes by palmsnipe.
 Reject damaged OpenMAX outputs before presentation and playback notification.
 Independent implementation and tests inspired by supergua's Lysview work.
 https://github.com/supergua/lysviewv2.0/commit/1aad2ffa3282a4be150144acdd7c63a38bdcd48d
+
+Northline 0.4.10, 2026-12-29. Changes by palmsnipe.
+Temporary factory layout after closing the app and disconnecting a wired phone.
+Adapted from alew3's CarPlay Core factory page follow-up, with new ARM tests.
+https://github.com/alew3/Sensus-CarPlay-Core/commit/7caa1f6fe98151042afc68d2f854ca22b526309f

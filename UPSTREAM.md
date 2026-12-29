@@ -1,6 +1,14 @@
-# Northline 0.4.9 integration notes
+# Northline 0.4.10 integration notes
 
 Reviewed 29 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.10 · Factory layout on reconnect
+
+[alew3’s factory page follow-up](https://github.com/alew3/Sensus-CarPlay-Core/commit/7caa1f6fe98151042afc68d2f854ca22b526309f) identified a gap when the application stays resident. We reproduced it with the published 0.4.9 ARM app on both simulated IHU 3.2 profiles. The factory player received 748 × 856 on reconnect and displayed zero frames. In 0.4.10 the simulated player receives 748 × 480 and draws more than 50 frames in the same test window.
+
+Northline reuses its existing size restoration only after a connected phone was present on the page. The worker waits until the page is hidden, playback is idle, the phone is disconnected and a normal menu has remained visible for at least a second. Polling adds some delay. A rapid reconnect may still receive the larger size. A camera, call, popup or dark screen interrupts the wait. The temporary choice stays in memory. A subsequent factory page selection still saves the preference.
+
+Eleven ARM tests cover both disconnect orders on two profiles, startup, a brief hide, an open preview, system overlays, reopening, interrupted startup and a cancelled timeout. This release leaves DIM, touch, decoding and fullscreen request timing unchanged. The simulator cannot establish the timing of a real head unit. Keep testing on the bench while the Park Assist warning applies.
 
 ## 0.4.9 · Damaged frames
 
@@ -113,7 +121,7 @@ The first Homebrew catalog distributes the [0.4.0 source build](https://github.c
 * **Driver map.** The phone, factory player, navigation configuration and display must all cooperate. The app requests a separate 640 × 384 picture. Sensus must already show the map layer. [Lysview owner reports](https://github.com/Zephyre195/lysviewv2.0/issues/4) concern a different version. Whether a particular phone shows the map and turn card, and how long it stays stable, needs a parked test.
 * **Returning to factory CarPlay.** The original page can stay blank or keep the wrong size. [Handoff changes](https://github.com/alew3/Sensus-CarPlay-Core/pull/17) remain experimental. Do not switch players repeatedly. Stop the trial if the camera, audio or either display misbehaves.
 * **Repeated launches.** [Allocation reuse](https://github.com/alew3/Sensus-CarPlay-Core/pull/11) is still under review. Northline does not persist a process address for reuse between launches. Repeated app restarts can therefore consume additional memory in the factory process until the unit restarts.
-* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.9 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
+* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.10 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
 
 ## Reading a parked test
 
