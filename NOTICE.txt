@@ -50,3 +50,9 @@ https://github.com/alew3/Sensus-CarPlay-Core and the individual PRs in README.md
 Northline also respects hidden map layers, reports actual draw counters, and
 offers persistent 30 or 60 fps requests for the map. Radio priority follows
 CarPlay Full 0.6.6. IHU 3.0 code paths are not built into Northline.
+
+Northline 0.4.1, 2026-12-28. Changes by palmsnipe.
+Adapted alew3's IHU 3.2 fullscreen reconnect and driver display cleanup
+changes and emulator tests from Sensus-CarPlay-Core (GPL-2.0-only).
+https://github.com/alew3/Sensus-CarPlay-Core/pull/19 (0b369b4)
+https://github.com/alew3/Sensus-CarPlay-Core/pull/21 (9b90e1e)

@@ -1,16 +1,28 @@
-# Northline 0.4.0 integration notes
+# Northline 0.4.1 integration notes
 
 Reviewed 28 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
 
-## Repository update on 28 December
+## 0.4.1 · IHU 3.2 reconnects and driver map
+
+We selected two changes from alew3 and retained the Northline lifecycle, camera behavior and hidden-map guard. The driver map stays off by default. The older factory player variant identified as `0F5D5C05` still uses the previous sizing path and supports center video only.
+
+| Change | Regression test on the packaged ARM app |
+| --- | --- |
+| [Reconnect sizing, 0b369b4](https://github.com/alew3/Sensus-CarPlay-Core/commit/0b369b47a57e4b8bf91e8afc8c5468524f949749) | In `nextphone`, two earlier connections precede launch. All three new connections got 748 × 856, followed by a return to the factory size on exit. This depends on the emulator’s model of screen history. |
+| [DIM cleanup, 9b90e1e](https://github.com/alew3/Sensus-CarPlay-Core/commit/9b90e1e952850c7f3b84d44be79533b7a03dc91c) | `mapleaves` and `mapcut` cover normal exit, abrupt termination and a phone already negotiating. `mapcomes`, `mapolder` and `mapstale` cover reopening the app, updating from an older version and switching phones without restoring an old route picture. |
+
+These six scenarios run in [the ARM emulator tests](tests/test_unit.py). Separate checks at 30 and 60 fps found one advertised screen 16 seconds after exit in both shutdown cases. Windows CE QEMU checked launch and IVI view changes offline. Neither environment verifies the XC40’s physical displays, phone or return to factory CarPlay.
+
+The [mixed-up wireless adapter fix](https://github.com/alew3/Sensus-CarPlay-Core/pull/18) and the [combined test branch](https://github.com/alew3/Sensus-CarPlay-Core/pull/14) are outside this release.
+
+## Initial 0.4.0 catalog
 
 The first Homebrew catalog distributes the [0.4.0 source build](https://github.com/palmsnipe/volvo-carplay/tree/19b23fc6abc282a020c213bf1f14accf0c529d95). It keeps the same executable and version code.
 
 * [CarPlay Full 0.6.7](https://github.com/nis057489/Sensus_Fullscreen_Carplay/commit/aefdc5d8c5) and [Core after our pin](https://github.com/nis057489/Sensus-CarPlay-Core/compare/59d4c5e...fd06a1d) focus on the IHU 3.0 rendering path.
 * [Shrimpwoo 0.1.28](https://github.com/Shrimpwoo/Volvo_Sensus_Carplay_Fullscreen_60fps/tree/d556ce1eb4) adds parked touch diagnostics. Northline retains its existing gesture handling.
-* Track alew3’s [map cleanup](https://github.com/alew3/Sensus-CarPlay-Core/commit/9b90e1e952) and [adapter map sizes](https://github.com/alew3/Sensus-CarPlay-Core/commit/e5683a1c0c) separately. Check shutdown, reconnect and return of the Volvo map before adopting changes to display ownership.
 
-## What changed
+## Earlier integration choices
 
 | Source | What Northline uses | Limits |
 | --- | --- | --- |
@@ -27,7 +39,7 @@ The first Homebrew catalog distributes the [0.4.0 source build](https://github.c
 * **Driver map.** The phone, factory player, navigation configuration and display must all cooperate. The app requests a separate 640 × 384 picture. Sensus must already show the map layer. [Lysview owner reports](https://github.com/Zephyre195/lysviewv2.0/issues/4) concern a different version. Whether a particular phone shows the map and turn card, and how long it stays stable, needs a parked test.
 * **Returning to factory CarPlay.** The original page can stay blank or keep the wrong size. [Handoff changes](https://github.com/alew3/Sensus-CarPlay-Core/pull/17) remain experimental. Do not switch players repeatedly. Stop the trial if the camera, audio or either display misbehaves.
 * **Repeated launches.** [Allocation reuse](https://github.com/alew3/Sensus-CarPlay-Core/pull/11) is still under review. Northline does not persist a process address for reuse between launches. Repeated app restarts can therefore consume additional memory in the factory process until the unit restarts.
-* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.0 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
+* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.1 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
 
 ## Reading a parked test
 

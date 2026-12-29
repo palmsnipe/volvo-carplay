@@ -27,6 +27,7 @@ STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "came
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
 STORIES.extend(("usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
 STORIES.extend(("copying", "copydirect", "longline", "mapreport", "maphidden", "maphandles", "mapkill", "mapleft", "mapend", "ringlater"))
+STORIES.extend(("nextphone", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapstale"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -555,10 +556,27 @@ class Car:
         w32(c.QUEUE, 0x10410, 0x10400, 12, 12, 0)                   # as the last call left it
         w32(c.DATA, 0x11435612, 0x70700, 0x70700, 0, 2)             # so that the first pictures go over its end
 
+    # alew3 #19. In this scenario the client keeps the latest record and
+    # the phone reads the first one. Other scenarios exercise the fallback.
+    def tell():
+        c = Car
+        library, records = 0x220000, 0x206000
+        c.put(0xBF124, library + 0x730E8)
+        n = c.get(records + 0x1C)
+        to = c.TOLD + 0x100 * n
+        w, h, wm, hm, _, rate = struct.unpack_from("<6I", c.mem, c.CLIENT + 0x160)
+        c.put(to + 0xC, 8, rate, 0, w, h, wm, hm)
+        c.put(c.CLIENT + 0x2C, to)
+        c.put(library + 0xA24FC, records)
+        c.put(records, 0x156)
+        c.put(records + 0x1C, n + 1, records + 0x100)
+        c.put(records + 0x100 + 4 * n, to)
+
     def connect():
         """the first iPhone is told what the settings say; that is noted down (_SetupAirPlay), and all that follow are told what is noted"""
         c = Car
-        if not c.get(c.CLIENT + 0x2C): w, h, wm, hm, _, rate = struct.unpack_from("<6I", c.mem, c.CLIENT + 0x160); c.put(c.TOLD + 0xC, 8, rate, 0, w, h, wm, hm); c.put(c.CLIENT + 0x2C, c.TOLD)
+        if STORY == "nextphone": c.tell()
+        elif not c.get(c.CLIENT + 0x2C): w, h, wm, hm, _, rate = struct.unpack_from("<6I", c.mem, c.CLIENT + 0x160); c.put(c.TOLD + 0xC, 8, rate, 0, w, h, wm, hm); c.put(c.CLIENT + 0x2C, c.TOLD)
         c.size = struct.unpack_from("<2I", c.mem, c.TOLD + 0x18); c.put(Car.SESSION, 2)
         soon_done.append((now + 300, lambda: c.put(Car.SESSION, 4))); soon_done.append((now + 300 + c.word_after, c.first_word))
     word_after = 60
@@ -1906,6 +1924,101 @@ def maptries():
         if len(Dim.info()["displays"]) < 2: break
         advance(6000)
     check("an iPhone that never gets connected with it: turned off by itself", now_is("dim") == (-1,) and len(Dim.info()["displays"]) == 1, props)
+
+
+# Adapted from alew3/Sensus-CarPlay-Core PRs 19 and 21 (GPL-2.0).
+def nextphone():
+    start(before=lambda: [(Car.tell(), Car.unplug()) for _ in range(2)]); place(4); press(1, 1); advance(900)
+    check("iPhones came and went before the app was started: the size is set all the same", told() == Car.OURS[:4] and picture_size() == Car.OURS, (told(), picture_size()))
+    press(2, 1)
+    for i in range(3):
+        if i: Car.unplug(); advance(1500)
+        Car.connect(); check("it gets the full size, and is shown", Car.size == (748, 856) and until(lambda: props["live"] == 2 and props["pictureHeight"] == 856, 6000), (Car.size, props))
+    check("the log says at each connection how many screens there are, for a car to show whether it is so", [int(n) for n in re.findall(r"keeps (\d+) screens .*? iPhones are told, \w+: \d+x\d+\. The client's own", the_log())] == [2, 3, 4, 5], the_log()[-900:])
+    end_it(); check("the page is ended: the next iPhone gets the car's own size", picture_size() == Car.UNIT and told() == Car.UNIT[:4], (picture_size(), told()))
+
+
+def its_memory(): return next(bytes(uc.mem_read(a, end + 1 - a)) for a, end, _ in uc.mem_regions() if a == base)
+
+
+def goes(by_force=False):
+    """the app goes, and its threads with it. What it has put into DiPO.exe stays, and so does the thread there that reads the map's stream"""
+    global came, updates
+    timers.clear()
+    if not by_force: threads.append(gui); gui.wake, gui.then = now, lambda: 0; until(lambda: gui not in threads)
+    threads[:] = [t for t in threads if Dim.ROOM <= t.pc < Dim.END]; came = updates = 0
+    for x in (pending, born, held, locks): x.clear()
+
+
+def opens(memory):
+    """after goes(): the app is opened again, with its memory as it was before the first start. The car's programs have gone on"""
+    global gui
+    uc.mem_write(base, memory); props.clear(); links.clear(); cmd = alloc(256); wput(cmd, '0x00000004 %s "" "" 0:3:1:0:0x0a:2' % APP_ID)
+    gui = Thread(base + entry, (1, 0, cmd), "first thread"); run(gui); advance(3500); place(4); advance(1000)
+
+
+def leaves(): Dim.alive = False; Car.unplug(); advance(1000)
+
+
+def told_then(what):
+    """a phone is told of the second screen, then something happens, then it goes on to connect"""
+    told = Dim.info(); what(); Dim.session(1); features = Dim.setup({"sourceVersion": "1"}); answer = Dim.setup({"streams": [{"type": 110}, {"type": 111, "streamConnectionID": 0x1122334455667788}]})
+    check("a phone that was told of the map just before is answered all the same", len(told["displays"]) == 2 and features.get("enabledFeatures") == ["altScreen", "viewAreas"] and answer.get("streams") == [{"type": 111, "dataPort": 7011}], (told, features, answer))
+    Dim.alive = True; advance(100); leaves()
+
+
+def the_cars_own():
+    """whoever connects now, while the library still has the same server, as with an adapter for CarPlay without a cable, which stays plugged in"""
+    Dim.connect(); check("an iPhone is told what the car itself says, and answered nothing else", (Dim.told, Dim.features, Dim.answer) == ({"displays": [{"uuid": "the middle screen"}]}, {}, {}), (Dim.told, Dim.features, Dim.answer))
+    told = Dim.info(); Dim.session(1); Dim.setup({"sourceVersion": "1"}); Dim.setup({"streams": [{"type": 110}]}); Car.connect(); advance(1200)
+    if len(told["displays"]) > 1: Car.size = (640, 384)                      # as in the log of a car: told of two screens, the adapter has the first one drawn in the second one's size
+    Car.mem[Car.ASK_NOT] = 0; Car.menu(3); advance(3000)
+    check("with an adapter the car's own CarPlay page has a picture that it can show", Car.size == (748, 480) and Car.player != "failed" and Car.played > 100, (Car.size, Car.player, Car.played))
+
+
+def mapstale():
+    """the iPhone with the map was unplugged, which its stream does not notice, and an adapter for CarPlay without a cable is there, which asks for no map"""
+    memory = its_memory(); map_on(60, pictures=110); check("the map is there", until(lambda: props["dim"] == 5, 4000), props); advance(4000); goes(); opens(memory)
+    check("opened again while the iPhone sends its map: that is there at once", now_is("dim") == (5,) and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (props, hex(Dim.shown()))); advance(4000); Car.unplug(); advance(1000); Dim.server(); advance(200)
+    told = Dim.info(); Dim.session(1); Dim.setup({"sourceVersion": "1"}); Dim.setup({"streams": [{"type": 110}]}); Car.connect(); advance(1200); check("the adapter is told of the map, but does not ask for it", len(told["displays"]) == 2 and props["dim"] != 5, (told, props))
+    old = lambda: now_is("dim") != (2,) or bytes(uc.mem_read(Dim.DU, 0x70000)) != Dim.before
+    goes(); opens(memory); check("the app is opened again: the iPhone's old map is not shown, it says to connect again", not old(), (props, hex(Dim.shown())))
+    goes(); lose(); opens(memory); advance(3000); check("nor is the iPhone, which is gone, asked for a whole picture if the old map's first one is gone too", not old() and not asked_for(), (props, asked_for()))
+
+
+def mapleaves():
+    """the app is closed, and CarPlay is the car's own page's again"""
+    map_on(60, pictures=20); advance(1200); leaves(); told_then(goes); the_cars_own()
+
+
+def mapcut():
+    """the app is ended by force, so it cannot say that it goes. full-try: it leaves the picture's size alone, which nobody would put back"""
+    put(HOME + "data\\full-try"); map_on(60, pictures=20); advance(20000); leaves()
+    Dim.connect(pictures=20); check("while the app is there an iPhone is told of the map, however long that is", len(Dim.told["displays"]) == 2, Dim.told); advance(1000); leaves()
+    told_then(lambda: goes(by_force=True)); advance(15000); the_cars_own()
+
+
+def the_map_is_there(when):
+    Dim.connect(); Car.connect(); check(when, until(lambda: props["dim"] == 5, 6000) and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (Dim.told, props)); leaves()
+
+
+def mapcomes():
+    """the app is opened again, and the unit has not restarted in between. The iPhone that had the map is gone, which its stream does not notice, and another is there"""
+    memory = its_memory(); map_on(60, pictures=110); check("the map is there", until(lambda: props["dim"] == 5, 4000), props); advance(4000); room = Dim.room_at; goes(); opens(memory)
+    check("opened again while the iPhone sends its map: that is there at once", now_is("dim") == (5,) and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (props, hex(Dim.shown()))); advance(4000); goes(); Car.unplug(); advance(1000)
+    told = Dim.info(); Dim.session(1); Dim.setup({"sourceVersion": "1"}); Dim.setup({"streams": [{"type": 110}]}); Car.connect(); advance(1200)
+    check("the app is closed: an iPhone is not told of a map", len(told["displays"]) == 1, told); opens(memory)
+    check("opened again: it does not show the map of the one before, but says to connect again", now_is("dim") == (2,) and bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, (props, hex(Dim.shown()))); leaves()
+    the_map_is_there("then the iPhone has the map on the driver display"); check("with what is in DiPO.exe already", Dim.room_at == room, Dim.room_at - room)
+
+
+def mapolder():
+    """the app was updated: what the older version has put into DiPO.exe is there until the unit restarts, and offers the map for ever"""
+    memory = its_memory(); map_on(60); advance(1200); leaves(); goes()
+    on = Dim.ROOM + bytes(uc.mem_read(Dim.ROOM, 8192)).index(b"maps:/car") - 8; w32(on, int(now) + 0x7F000000); w32(Dim.ROOM, 0x50414D34)      # "on" is right before the map's address, and the version is first of all
+    check("the older version's does so though its app has gone", len(Dim.info()["displays"]) == 2); opens(memory)
+    the_map_is_there("the new version's takes its place at once: the next iPhone has the map, though nothing was unplugged"); goes()
+    check("the app is closed: an iPhone is not told of a map any more", len(Dim.info()["displays"]) == 1)
 
 
 marks = lambda: sorted(f for f in os.listdir(real(HOME + "data")) if f.startswith("share"))

@@ -38,22 +38,184 @@
 +  HANDLE t = thread_start("driver display", show_thread, (void *)what, 0, 252);
 +  if (t) CloseHandle(t); else display_state = DISPLAY_NONE;      /* it goes on without its handle. One is started each time that the map comes */
 +}
+--- a/inside.c
++++ b/inside.c
+@@ -33,4 +33,5 @@
+ enum { S_SETUP = 0x48, S_FAMILY = 0x94, S_KEY = 0x11C, S_PAIRED = 0x310 };      /* of a session: the function called before the answer; the network's kind; its keys */
+ enum { NO_SOCKET = -1, MAP_STREAM = 111, OP_PICTURE = 0, OP_SETTINGS = 1, UTF8 = 0x08000100 };
++enum { GONE_MS = 15000 };                              /* Lysview is heard of once a second, but calls that DiPO.exe does not answer can hold it up for 13 */
+ #define FIONBIO 0x8004667Eu
+
+@@ -93,4 +94,13 @@
+ }
+
++/* This code stays in DiPO.exe when Lysview has gone, and CarPlay is then for the car's own page. An iPhone that is told of a second screen does not mind, but an
++ * adapter for CarPlay without a cable took it for the first: that page got a picture of 640x384. So a phone is told only while there is somebody to take the
++ * map. Lysview says when it goes. If it was ended by force it could not, and is just not heard of any more. */
++HERE static int heard(inside *p)
++{
++  u32 last = p->on;
++  return last && (int)(FN(u32 (*)(void), p->clock)() - last) < GONE_MS;      /* (int): it may be one ahead of the clock */
++}
++
+ /* copyProperty(server, name, qualifier, error, ours): asked for "vehicleInformation", the last thing for /info. The answer so far is in the
+  * caller's caller's r5, which the function between has kept at its stack's start. */
+@@ -98,5 +108,7 @@
+ {
+   u32 go_on = LIB(0x74540), *kept = r + 13 + 0x58 / 4;
+-  if (!p->on || r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
++  if (r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
++  p->offered = 0;
++  if (!heard(p)) return go_on;
+   u32 answer = kept[1], screens = a_list(p, answer, K_DISPLAYS), d = screens ? dictionary(p) : 0;
+   if (!d) { p->error = 1; return go_on; }
+@@ -110,5 +122,5 @@
+   drop(p, d);
+   features(p, answer, LIB(K_EXTENDED));
+-  p->infos++;
++  p->infos++; p->offered = 1;
+   return go_on;
+ }
+@@ -119,4 +131,5 @@
+   if (MEM(r[1] + S_SETUP) == LIB(0x74E2C)) MEM(r[1] + S_SETUP) = (u32)p->thunk[HOOK_SETUP]; else p->error = 2;
+   p->sessions++;
++  p->port = 0;                                         /* a stream that is still waited for is of a phone before this one: a pulled cable does not end it */
+   return 0;
+ }
+@@ -259,5 +272,5 @@
+   u32 request = r[9], answer = above[0x10 / 4], streams = a_list(p, request, K_STREAMS);
+   p->setups++;
+-  if (!p->on || !answer) return go_on;
++  if (!p->offered || !answer) return go_on;            /* one that was told is answered, whether Lysview is still there or not */
+   if (!streams) {
+     u32 key = text(p, p->key_features);
+--- a/inside.h
++++ b/inside.h
+@@ -3,5 +3,5 @@
+ #include "util.h"
+
+-enum { INSIDE_MAGIC = 0x50414D34, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
++enum { INSIDE_MAGIC = 0x50414D35, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
+ enum { HOOK_INFO, HOOK_SESSION, HOOK_SETUP, HOOKS };
+ enum { DO_THREAD, DO_WAIT, DO_CLOSE, DO_ACCEPT, DO_RECV, DO_CLOSESOCKET, DO_IOCTL, DO_SELECT, DOES };
+@@ -20,5 +20,5 @@
+   char areas[12], key_first[16], key_x[16], key_y[16], key_safe[12], show[8];
+   /* written by Lysview at any time */
+-  volatile u32 on, key_wanted;
++  volatile u32 on, key_wanted;                         /* on: when Lysview was last heard of, by the clock that all programs share; 0: no second screen is wanted */
+   char url[96];
+   /* written inside */
+@@ -31,4 +31,7 @@
+   volatile u32 put;                                    /* counts all bytes ever put into the ring: { bytes, kind }, then the data, filled up to 4 */
+   volatile u32 start;                                  /* what it was when this stream came */
++  /* last, so that nothing above moves: the library's functions work on aes to nonce, which have been at multiples of 16 in every car so far */
++  u32 clock;                                           /* GetTickCount, as in `does` */
++  u32 offered;                                         /* the phone that connected last was told of the second screen */
+ } inside;
+
+--- a/internal.h
++++ b/internal.h
+@@ -30,5 +30,7 @@
+ /* ---- map.c ---- */
+ void map_beat(u32 now, int session);                   /* on carplay.c's thread */
++void map_leave(void);                                  /* the app ends: no further iPhone is asked for a map */
+ void map_gone(void);
++void map_end(void);                                    /* the app ends */
+ void map_was_on(int rate);
+ int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
+@@ -55,4 +57,5 @@
+ void display_crashed(void);                            /* the car's own picture back, before anything else */
+ void display_show(int what);
++int display_left(void);                                /* gives back what an app that was ended by force has left */
+
+ /* ---- convert.c ---- */
 --- a/map.c
 +++ b/map.c
+@@ -4,6 +4,6 @@
+  * turned off when the middle screen falls behind beside it (dim_watch).
+  *
+- * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when
+- * the app ends, as the iPhone is connected with it; the next start finds it there. Before anything is written, the places of DipoClient.dll
++ * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when the app ends,
++ * as the iPhone is connected with it, but asks no other for a map (map_leave); the next start finds it there. Before anything is written, the places of DipoClient.dll
+  * that it depends on are compared with those of an IHU 3.2. If the iPhone cannot connect with it three times, or the unit went
+  * down twice right after it had connected, it is turned off by itself. Nothing of this runs before dim_map() is called. */
 @@ -16,4 +16,5 @@
  static int stream_now(void);
  static int strikes, slow;                              /* see dim_watch */
 +static int look_back;                                  /* the map was on at the last start, see display_left */
  enum { MAP_W = 640, MAP_H = 384 };                     /* the rows of the driver display that can be seen, in whole blocks of 16 */
  /* What can be seen of it between the gauges, measured on a photo of the test colours: 463 of the 640 dots at the narrowest place, in the middle. An
-@@ -288,4 +289,6 @@
+@@ -51,6 +52,14 @@
+ }
+
++/* Does this pointer lead to what another version of this file has put there? The app was updated, and the unit has not restarted since. */
++static int older(u32 hook)
++{
++  u32 thunk[4] = { 0 }, magic = 0;
++  return dipo_peek(hook, thunk, 16) && thunk[0] == 0xE59FC000 && dipo_peek(thunk[2], &magic, 4) && magic >> 8 == INSIDE_MAGIC >> 8;
++}
++
+ /* The unit ends its CarPlay library when the iPhone is unplugged and sets it up again for the next one, with a new server that has the library's
+- * own pointers: they are changed again each time. 1: they lead to us; 0: there is no server now, or it is not ready */
++ * own pointers: they are changed again each time. An adapter that stays plugged in keeps its server, and with it an older version's pointers, so those
++ * are changed too. 1: they lead to us; 0: there is no server now, or it is not ready */
+ static int attach(void)
+ {
+@@ -59,4 +68,6 @@
+   if (!dipo_peek(lib + CLIENT_AT, &client, 4) || !client || !dipo_peek(client, &server, 4) || !server || !dipo_peek(server + SERVER_COPY, hook, 12)) return 0;
+   if (hook[0] == copy && hook[2] == session) return 1;
++  if (older(hook[0])) hook[0] = copy;
++  if (older(hook[2])) hook[2] = session;
+   if ((hook[0] != lib + COPY_AT && hook[0] != copy) || (hook[2] != lib + SESSION_AT && hook[2] != session)) return 0;
+   if (!dipo_poke(AT(key_wanted), &none, 4) || !dipo_poke(server + SERVER_SESSION, &session, 4) || !dipo_poke(server + SERVER_COPY, &copy, 4)) return 0;
+@@ -90,4 +101,5 @@
+   if (!get || !flush || !mine || !back) return DIM_CLOSED;
+   for (int i = 0; i < DOES; i++) if (!(p->does[i] = (u32)dll_function(i < DO_ACCEPT ? core : ws, DOES_NAME[i]))) return DIM_CLOSED;
++  if (!(p->clock = (u32)dll_function(core, "GetTickCount"))) return DIM_CLOSED;
+   u32 at = (u32)get(dipo, 0, all, 0x3000, 0x40);       /* MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE */
+   if (!at) { LOGE("[map] no memory in DiPO.exe, error %u", GetLastError()); return DIM_CLOSED; }
+@@ -235,4 +247,12 @@
+ static int stream, active, told, lost;                 /* the iPhone sends; `on` has reached DiPO.exe; the rate it was told, -1: none; it was unplugged while it sent */
+ static int stream_now(void) { return stream; }
++static int here(u32 yes)                               /* a sign of life, without which no iPhone is told of the second screen: see heard() in inside.c */
++{
++  u32 time = yes ? GetTickCount() | 1 : 0;
++  return dipo_poke(AT(on), &time, 4);
++}
++/* The app ends, and the car's own CarPlay page may come up: whoever connects from now on is told of one screen, as without this app. A phone that was told of two
++ * just before is answered all the same. */
++void map_leave(void) { if (there) here(0); }
+ static int tell(u32 want)                              /* what the next iPhone is to be told */
+ {
+@@ -240,5 +260,5 @@
+   char url[sizeof ((inside *)0)->url] = { 0 };
+   fmt(url, sizeof url, "%s", URL);
+-  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && dipo_poke(AT(on), &want, 4);
++  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && here(want);
+ }
+
+@@ -288,4 +308,6 @@
    static u32 looked, taken, drawn_at, tries_at, held, since, attached;
    static int tries, phone_was;
 +  static u32 looked_back;
 +  if (look_back && now - looked_back >= 1000) { looked_back = now; look_back = !display_left(); }
    if (changed) {
      changed = 0; tries = 0; slow = slow > 1 ? slow : 0; strikes = 0;
-@@ -353,4 +356,7 @@
+@@ -313,8 +335,10 @@
+   if (!active) {
+     if (!dipo_peek(AT(infos), &is, sizeof is) || !tell(1)) { map_gone(); return; }
+-    was = is; active = 1; since = now; lost = 0;
+-    stream = is.came != is.ended;                      /* turned on again, or the app was started anew, while it is sent */
++    was = is; active = 1; since = now; lost = !is.port;      /* no port: whoever sent what is there has gone, and the phone that is there now has asked for no map */
++    stream = is.came != is.ended && !lost;             /* turned on again, or the app was started anew, while it is sent */
+     if (stream) begin(now); else told = -1;
+   }
++  static u32 here_at;
++  if (now - here_at >= 1000) { here_at = now; here(1); }
+   int phone = session == 3 || session == 4;
+   if (phone_was && !phone) {                           /* a pulled cable does not end the stream inside: it waits on */
+@@ -353,4 +377,7 @@
 
  void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
 +/* An orderly end: the unit did not go down, so no mark may tell the next start that it did. The map's decoder takes its own away as it closes, and
@@ -61,11 +223,20 @@
 +void map_end(void) { stop(); map_trying(0); map_asking(0); }
  void dim_map(int rate)
  {
-@@ -360,3 +366,3 @@
+@@ -360,3 +387,3 @@
  }
  void dim_way(int chip) { dim_chip = chip != 0; keep_mark(L"map-chip", dim_chip); }      /* from the next connection on: another decoder would need a whole picture */
 -void map_was_on(int rate) { no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
 +void map_was_on(int rate) { look_back = 1; no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
+--- a/util.c
++++ b/util.c
+@@ -22,5 +22,5 @@
+       if (neg) PUT('-');
+       for (int k = n + neg; k < width; k++) PUT(zero ? '0' : ' ');
+-      while (n) PUT(t[--n]);
++      while (n--) PUT(t[n]);                           /* not in PUT itself: it does not look at what it is given once there is no room */
+     } else PUT(*f);
+   }
 --- a/video.c
 +++ b/video.c
 @@ -101,4 +101,5 @@
@@ -90,26 +261,3 @@
 +      lock_in(&lk); run = picture_mode; if (out_got != out_put) b = out_full[out_got++ % 64]; taking = b && run; lock_out(&lk);
        if (!b) break;
        if (!run) continue;
---- a/internal.h
-+++ b/internal.h
-@@ -31,4 +31,5 @@
- void map_beat(u32 now, int session);                   /* on carplay.c's thread */
- void map_gone(void);
-+void map_end(void);                                    /* the app ends */
- void map_was_on(int rate);
- int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
-@@ -55,4 +56,5 @@
- void display_crashed(void);                            /* the car's own picture back, before anything else */
- void display_show(int what);
-+int display_left(void);                                /* gives back what an app that was ended by force has left */
-
- /* ---- convert.c ---- */
---- a/util.c
-+++ b/util.c
-@@ -22,5 +22,5 @@
-       if (neg) PUT('-');
-       for (int k = n + neg; k < width; k++) PUT(zero ? '0' : ' ');
--      while (n) PUT(t[--n]);
-+      while (n--) PUT(t[n]);                           /* not in PUT itself: it does not look at what it is given once there is no room */
-     } else PUT(*f);
-   }
