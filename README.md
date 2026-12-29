@@ -4,7 +4,7 @@ Northline brings together the latest improvements and bug fixes from [community 
 
 The goal is simple. Plug in your iPhone and tap **Northline**. CarPlay fills the available **748 × 856** center view, with no extra dashboard. The home tile previews the picture. Tap it to return to fullscreen. The app requires factory wired CarPlay and targets **IHU 3.2 only**.
 
-**Experimental 0.4.1 · Homebrew repository · Not yet validated in a vehicle**
+**Experimental 0.4.2 · Homebrew repository · Not yet validated in a vehicle**
 
 > [!CAUTION]
 > Unofficial software can damage the head unit. Northline relies on the factory projection session and changes its running display settings in memory. A crash can interrupt cleanup. The factory view can stay black while another player is active. No recovery from a head-unit boot loop has been demonstrated. Keep automatic startup disabled and test only while parked. Do not run multiple CarPlay players together.
@@ -18,12 +18,18 @@ palmsnipe/volvo-carplay
 ```
 
 1. Park first, disconnect the iPhone and leave automatic startup disabled. Confirm **IHU 3.2** and working factory wired CarPlay. Do not override an incompatibility warning or install alongside Lysview or another fullscreen player.
-2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.1** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
+2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.2** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
 3. Wait for Homebrew to finish and follow any restart prompt. Open **Northline** and plug in the iPhone. Check center video and touch before trying the [optional driver map](#optional-driver-display).
 
-The [catalog](spappstore.json) is public and deliberately omitted from Discover during vehicle testing. No USB stick, build tools or separate download are needed. This is package `0x000000F2`, version code `5`, part `86486272AE`. Version 0.4.0 remains in the catalog under **Versions**. Reinstalling an older package requires a functioning Homebrew installation. For future updates check the source in **Installed** and refresh **Repositories**. [Homebrew tracks the installation source](https://github.com/aaayd/SPAppstore/blob/main/docs/repositories.md). Adding a repository alone does not install an app or switch its source.
+The [catalog](spappstore.json) is public and deliberately omitted from Discover during vehicle testing. No USB stick, build tools or separate download are needed. This is package `0x000000F2`, version code `6`, part `86486272AF`. Versions 0.4.1 and 0.4.0 remain in the catalog under **Versions**. Reinstalling an older package requires a functioning Homebrew installation. For future updates check the source in **Installed** and refresh **Repositories**. [Homebrew tracks the installation source](https://github.com/aaayd/SPAppstore/blob/main/docs/repositories.md). Adding a repository alone does not install an app or switch its source.
 
-## What changed in 0.4.1
+## What changed in 0.4.2
+
+* **Back to factory CarPlay.** Northline restores the factory size for the next connection when you open Volvo’s CarPlay page. If the current picture already fits the factory player, Northline can leave it running. It waits up to a second for a late menu change when you leave.
+* **Startup.** A tile that briefly appears and disappears during startup no longer overrides the saved factory selection. Opening Northline before connecting the phone still prepares fullscreen. After an interrupted startup, the automatic resize stays disabled for that launch until you retry manually.
+* **Returning to Northline.** If the phone is already streaming but the decoder needs a new keyframe, Northline can request a fresh stream sooner. [Simulated timings and limitations](UPSTREAM.md#042--factory-carplay) cover both directions.
+
+### Carried forward from 0.4.1
 
 * **Fullscreen after reconnecting.** With [alew3’s reconnect fix](https://github.com/alew3/Sensus-CarPlay-Core/pull/19), Northline checks which screen size the phone receives after earlier connections. If the expected screen history is unavailable, it keeps the previous behavior.
 * **Driver map cleanup.** With [alew3’s DIM fix](https://github.com/alew3/Sensus-CarPlay-Core/pull/21), Northline stops offering a second screen to new connections when it exits. After a forced stop, the offer expires about 15 seconds after the last activity signal. Northline also discards stale map sessions when the phone changes.
@@ -78,11 +84,11 @@ For a build alone, install [requirements.txt](requirements.txt) and run `python 
 
 ### What the tests establish
 
-* Homebrew 1.6.0’s desktop service read the catalog, installed all 16 files and both icons on simulated storage, switched from 0.4.1 to 0.4.0 and back, then removed the app. A sample data file survived both changes. This checks packaging. Vehicle registration and startup still need a parked test.
+* Homebrew 1.6.0’s desktop service read the catalog, installed all 16 files and both icons on simulated storage, switched from 0.4.2 to 0.4.1 and back, then removed the app. A sample data file survived both changes. This checks packaging. Vehicle registration and startup still need a parked test.
 * The Qt page tests exercise the layout, connection prompts, tap routing and optional counters using PySide6.
-* The 117 ARM scenarios run the built executable in Unicorn. They cover camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
+* The 138 ARM scenarios run the built executable in Unicorn. They cover factory handoffs, briefly visible startup tiles, camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
 * The work counters in [tests/speed.json](tests/speed.json) track this fork with Zig 0.17.1. The full-view sample delivered 120 simulated pictures and drew all 120. These counters do not measure real frame rate, GPU time or touch latency.
-* In a separate Windows CE 7 QEMU lab with an XC40 display profile, the 0.4.1 app installed by the Homebrew desktop service started and transitioned through expanded, fullscreen, collapsed, reopened and hidden states. That lab supplied the IVI interface. The factory session, physical camera, actual USB storage and iPhone were absent. The lab image and vehicle files are excluded.
+* In a separate Windows CE 7 QEMU lab with an XC40 display profile, the 0.4.2 app installed by the Homebrew desktop service started and transitioned through expanded, fullscreen, collapsed, reopened and hidden states. That lab supplied the IVI interface. The factory session, physical camera, actual USB storage and iPhone were absent. The lab image and vehicle files are excluded.
 
 ## Parked benchmark
 
@@ -112,7 +118,7 @@ Reviewed on 28 December 2026. The links identify the source revisions and distin
 | [meatmetal / Lysview fixes](https://github.com/meatmetal/lysviewv2.0/blob/79fe4de/.github/workflows/build-vbf.yml) | Adapted touch availability checks, H.264 bounds checks, resource cleanup, shutdown and circular-buffer handling. |
 | [aaayd / Homebrew](https://github.com/aaayd/SPAppstore), [SampleRepo](https://github.com/aaayd/SPAppstore-SampleRepo) and [SPAppstore-Repo](https://github.com/aaayd/SPAppstore-Repo/tree/beta) | SensusAuto and SensusMirror contributed the window, video, H.264, logging and emulator foundations. Homebrew supplies packaging conventions and build tools. |
 | [X119 and OpenIHU contributors](https://github.com/x119/OpenIHU), [sls13n / sensus-capture](https://github.com/sls13n/sensus-capture) and [sensus-ihu](https://github.com/sls13n/sensus-ihu) | CE runtime and SDK, screen geometry, and research on the Sensus Qt interfaces. |
-| [alew3 / Core fixes](https://github.com/alew3/Sensus-CarPlay-Core/tree/6ea9029ddd1f2d3d143a5db54474b95454b74eff) | Adapted [delayed queue](https://github.com/alew3/Sensus-CarPlay-Core/pull/5), [decoder shutdown](https://github.com/alew3/Sensus-CarPlay-Core/pull/6), [formatting](https://github.com/alew3/Sensus-CarPlay-Core/pull/7), [map recovery](https://github.com/alew3/Sensus-CarPlay-Core/pull/9), [clean exit](https://github.com/alew3/Sensus-CarPlay-Core/pull/10), [display thread cleanup](https://github.com/alew3/Sensus-CarPlay-Core/pull/12), [fullscreen reconnect](https://github.com/alew3/Sensus-CarPlay-Core/pull/19), [DIM cleanup](https://github.com/alew3/Sensus-CarPlay-Core/pull/21) and related ARM tests. |
+| [alew3 / Core fixes](https://github.com/alew3/Sensus-CarPlay-Core/tree/6ea9029ddd1f2d3d143a5db54474b95454b74eff) | Adapted [delayed queue](https://github.com/alew3/Sensus-CarPlay-Core/pull/5), [decoder shutdown](https://github.com/alew3/Sensus-CarPlay-Core/pull/6), [formatting](https://github.com/alew3/Sensus-CarPlay-Core/pull/7), [map recovery](https://github.com/alew3/Sensus-CarPlay-Core/pull/9), [clean exit](https://github.com/alew3/Sensus-CarPlay-Core/pull/10), [display thread cleanup](https://github.com/alew3/Sensus-CarPlay-Core/pull/12), [factory sizing](https://github.com/alew3/Sensus-CarPlay-Core/pull/15), [stream continuity](https://github.com/alew3/Sensus-CarPlay-Core/pull/16), [late menu events](https://github.com/alew3/Sensus-CarPlay-Core/pull/17), [fullscreen reconnect](https://github.com/alew3/Sensus-CarPlay-Core/pull/19), [DIM cleanup](https://github.com/alew3/Sensus-CarPlay-Core/pull/21) and related ARM tests. |
 | [CarPlay Full 0.6.6](https://github.com/nis057489/Sensus_Fullscreen_Carplay/tree/0e722cbb7a2c67df07830c68d3e16c96264b9149) | Audio priority and lifecycle reference. [Pinned Core](https://github.com/nis057489/Sensus-CarPlay-Core/tree/59d4c5e1fb3eccef2a0c214d3071ce632841992c) supplies the H.264 update. |
 
 ### Other projects reviewed

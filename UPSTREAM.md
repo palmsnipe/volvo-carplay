@@ -1,6 +1,22 @@
-# Northline 0.4.1 integration notes
+# Northline 0.4.2 integration notes
 
 Reviewed 28 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.2 · Factory CarPlay
+
+Northline adapts three changes from alew3 for the IHU 3.2 player. The [ARM tests](tests/test_unit.py) run the packaged executable against a simulated menu, clock, phone and decoder.
+
+| Change | What the tests cover |
+| --- | --- |
+| [#15 · Factory size](https://github.com/alew3/Sensus-CarPlay-Core/pull/15) and [fresh tile handling](https://github.com/alew3/Sensus-CarPlay-Core/commit/a0127003382a3493077f950d8e79ec069069ad8e) | Opening the factory page restores 748 × 480 for the next connection. Both the hidden and transient-tile versions of `ownlast` pass. A preview with no phone can prepare 748 × 856. Closing that unused preview restores the previous factory selection. A cancelled close keeps the preview. |
+| [#16 · Stream continuity](https://github.com/alew3/Sensus-CarPlay-Core/pull/16) | `ownback` and `ownend` leave a compatible stream with the factory player during a direct return or app exit. Three quick reversals cover leaving before, during and after a keyframe refresh. |
+| [#17 · Menu timing](https://github.com/alew3/Sensus-CarPlay-Core/pull/17) | `ownrace` checks all 24 offsets from 94 through 117 ms around a 100 ms layout transition. Northline also checks camera and call interruption during re-entry. |
+
+In `ownback`, the first switch from an active factory picture took 3.6 simulated seconds. Two direct returns to Northline each took 1.6 seconds, down from 8.6 seconds in the first combined port. The timer starts at the preview request and ends when playback reports a picture. The original 0.4.1 took 2.6 seconds on those returns but lost the factory picture. These numbers measure the simulated startup sequence only. QEMU checks the offline Windows CE window and IVI lifecycle separately.
+
+Northline keeps the initial menu delay for an unfamiliar session. In fullscreen, if at least eight pictures arrive over half a second without a usable keyframe, it can request one stream restart. A known compatible handoff allows a shorter wait. System views take priority. The interrupted-start guard still requires an explicit retry for that launch. Northline skips automatic recovery from an interrupted resize.
+
+A phone that has already negotiated 748 × 856 may still need a reconnect for the factory page. The car decides when to report a layout change. A connection that negotiates before the app sees the new layout can retain the previous size.
 
 ## 0.4.1 · IHU 3.2 reconnects and driver map
 
@@ -39,7 +55,7 @@ The first Homebrew catalog distributes the [0.4.0 source build](https://github.c
 * **Driver map.** The phone, factory player, navigation configuration and display must all cooperate. The app requests a separate 640 × 384 picture. Sensus must already show the map layer. [Lysview owner reports](https://github.com/Zephyre195/lysviewv2.0/issues/4) concern a different version. Whether a particular phone shows the map and turn card, and how long it stays stable, needs a parked test.
 * **Returning to factory CarPlay.** The original page can stay blank or keep the wrong size. [Handoff changes](https://github.com/alew3/Sensus-CarPlay-Core/pull/17) remain experimental. Do not switch players repeatedly. Stop the trial if the camera, audio or either display misbehaves.
 * **Repeated launches.** [Allocation reuse](https://github.com/alew3/Sensus-CarPlay-Core/pull/11) is still under review. Northline does not persist a process address for reuse between launches. Repeated app restarts can therefore consume additional memory in the factory process until the unit restarts.
-* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.1 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
+* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.2 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
 
 ## Reading a parked test
 

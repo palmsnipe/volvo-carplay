@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.0 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.2 on 2026-12-28. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -56,6 +56,7 @@ static const unsigned shell_data[] = {
 };
 
 extern "C" int carplay_allow_full_request(void);
+extern "C" void carplay_preview_closing(int closing);
 extern "C" int carplay_camera_ready(void);
 extern "C" int carplay_camera_consume(void);
 class ViewShell;
@@ -132,6 +133,11 @@ public:
   {
     LOG("[view] notifyWillSetWidgetState");
     changing = true;
+    /* Some layouts already report a closing tile here. Let the worker
+     * undo a provisional size before a phone connects during the change.
+     * Do not move the view or interrupt an established session. */
+    if (last.layoutState == 3 && sysui->getWidgetAttribute().layoutState == 2)
+      carplay_preview_closing(1);
     described = 0;                                     /* given anew after every change, as the unit may have shown another app */
     watch();
     sysui->reportWillSetWidgetStateCompleted(QIVIBuiltInSystemUI::PausingResultNoCapture);
@@ -143,6 +149,7 @@ public:
     LOG("[view] notifyDidSetWidgetState");
     changing = false;
     applyLayout();
+    carplay_preview_closing(0);
     sysui->reportDidSetWidgetStateCompleted(QIVIBuiltInSystemUI::DrawingResultFirstDrawCompleted);
     watch();
   }

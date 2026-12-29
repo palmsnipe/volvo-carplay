@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.1 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.2 on 2026-12-28. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -444,7 +444,7 @@ static int take(void)
   return in;
 }
 
-static void give_back(void)
+static void give_back(int restart)
 {
   if (phase != OURS) return;
   turn_to(WAITING);
@@ -454,7 +454,9 @@ static void give_back(void)
   if (is.status != said) return;                       /* the menu has done it */
   poke(build->ask, &no, 1);                                   /* if it has not asked yet, it must not: the phone's answer would bring up the unit's own CarPlay */
   if (is.owner >= OWNER_PHONE && poke_word(build->status, SAID_CARPLAY)) {
-    if (say(SAID_OTHER) && wait_status(SAID_OTHER)) poke_word(build->status, said);
+    /* During a restart the phone has stopped. Leaving its actual status
+     * lets a new factory request through even before the next take(). */
+    if (say(SAID_OTHER) && wait_status(SAID_OTHER) && !restart) poke_word(build->status, said);
   }
 }
 
@@ -680,9 +682,36 @@ static void map_remembered(void)
   map_was_on(rate);
 }
 
+/* "theirs" persists the last factory page. A tile can be visible briefly
+ * during startup. Only an active preview may provisionally claim the size. */
+enum { NO_PREFERENCE, KEEP_STOCK, RESTORE_FULL };
+static int theirs, suppressed, preview_size;
+static int preview_closing;
+void carplay_preview_closing(int closing)
+{
+  __atomic_store_n(&preview_closing, closing, __ATOMIC_RELEASE);
+}
+
+static void factory_size(void)
+{
+  new_size = 0;
+  if (carplay_size && look()) {
+    if (is.told) set_told(0);
+    set_settings(0);
+    log_sync();
+  }
+}
+
+
 static void first_size(void)
 {
-  if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); no_mark(L"full-try"); return; }
+  if (there(L"full-try")) {
+    suppressed = 1;
+    LOG("[car] the last start ended within a minute, so the size is left alone this time");
+    no_mark(L"full-try");
+    return;
+  }
+  if (there(L"theirs")) { theirs = RESTORE_FULL; return; }
   if (!leave_mark(L"full-try")) return;
   trying = GetTickCount() | 1;                         /* perhaps one ahead of the clock */
   new_size = 1;
@@ -772,6 +801,18 @@ static void observe_menu(u32 now)
     LOG("[car] camera return %d -> %d, place %d", camera, next, full);
 }
 
+/* alew3 #16. Leave a compatible stream running for the factory player. */
+static int stock_stream, known_small;
+static int for_its_page(void)
+{
+  int small = stream_is.height > 0 && stream_is.width > 0 && stream_is.width <= (int)unit_size[0] && stream_is.height <= (int)unit_size[1];
+  /* On a quick reversal no new size header may have arrived yet. */
+  if (!stream_is.height && known_small) small = 1;
+  /* The menu can have moved us to WAITING before the layout changes. */
+  return (phase == OURS || phase == WAITING) && small && (full != PLACE_FULL || ending) &&
+         is.stream && is.owner == OWNER_PHONE && word(build->status) == SAID_CARPLAY;
+}
+
 static void end_live(int how)
 {
   was_full = 0;
@@ -779,7 +820,10 @@ static void end_live(int how)
   LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, video_pictures, screen_drawn);
   if (gate.hidden) LOG("[ring] the unit's player: %u pictures kept from it, %u times it was faster", gate.hidden, gate.slipped);
   gate.hidden = gate.slipped = 0;
-  lent_end(); give_back();
+  lent_end();
+  stock_stream = for_its_page();
+  known_small = 0;
+  if (!stock_stream) give_back(0);
   if (area_was[2]) place_touches(area_was);
   video_stop();
   carplay_w = 0; memset(&stream_is, 0, sizeof stream_is); memset(&count, 0, sizeof count);
@@ -814,11 +858,60 @@ static int menu_news(u32 now)
   return word(build->status) != (phase == OURS ? said : SAID_CARPLAY);
 }
 
+/* alew3 #15 and the fresh-tile follow-up. A CarPlay menu value inherited
+ * at startup or written while lending the display is not a new selection. */
+static void whose_page(u32 now, int closing)
+{
+  static int counts, was_here, seen, tile_counted;
+  static u32 since, wait;
+  int here = full == PLACE_FULL;
+  int opened = !closing && full == PLACE_TILE && wanted && !tile_counted &&
+               (is.status == SAID_OTHER || is.status == SAID_MEDIA);
+  tile_counted = here || opened || (tile_counted && full && !closing);
+  if (here || is.status != SAID_CARPLAY) counts = 1;
+  if (here || is.status != SAID_CARPLAY || phase == LENT) seen = 0;
+  else if (counts && !seen) { seen = 1; since = now; wait = was_here ? 1000 : 0; }
+  was_here = here;
+
+  if (here || is.session > 1) preview_size = 0;
+  if (theirs && (here || opened)) {
+    if (theirs == RESTORE_FULL) {
+      if (suppressed || (!trying && !leave_mark(L"full-try"))) return;
+      trying = now | 1;
+      new_size = 1;
+      preview_size = opened && is.session <= 1;
+    }
+    LOG("[car] Northline reopened after factory CarPlay, place %d", full);
+    theirs = NO_PREFERENCE;
+    no_mark(L"theirs");
+  } else if (!theirs && ((seen && now - since >= wait) || (preview_size && (!full || closing)))) {
+    LOG("[car] restoring factory CarPlay size");
+    theirs = carplay_size || new_size > 0 ? RESTORE_FULL : KEEP_STOCK;
+    preview_size = 0;
+    factory_size();
+    trying = 0;
+    no_mark(L"full-try");
+    leave_mark(L"theirs");
+  }
+}
+
+/* alew3 #17. The menu change may arrive just after the page disappears. */
+static int word_may_come(u32 now)
+{
+  enum { WORD_MS = 1000 };
+  static u32 since, asked;
+  if (phase != OURS || full == PLACE_FULL || carplay_link != LINK_PHONE || is.status != said) return 0;
+  if (now - asked > 500) since = now;                  /* the first time since the page was there */
+  asked = now;
+  return now - since < WORD_MS;
+}
+
 static DWORD worker(void *unused)
 {
   u32 looked = 0, listed = 0, changed = 0, since = 0, tries = 0, decoded = 0, decoded_at = 0, given = 0, reported = 0;
   int ready = 0, recovering = 0, retried = 0;
   u32 before_draw = 0;
+  int joining = 0, refresh = 0;
   (void)unused;
   touch_stack(8);
   // Idle discovery already runs at 250 ms. Keep 4 ms for all active phases.
@@ -826,13 +919,16 @@ static DWORD worker(void *unused)
     u32 now = GetTickCount();
     /* Only this worker changes the startup marker after initialisation. */
     if (retry_size && !ending && __atomic_exchange_n(&retry_size, 0, __ATOMIC_RELAXED) && (trying || leave_mark(L"full-try"))) {
+      suppressed = 0;
+      theirs = NO_PREFERENCE;
+      no_mark(L"theirs");
       trying = now | 1;
       new_size = 1;
     }
     if (trying && (ending || (int)(now - trying) > SETTLE_MS)) { trying = 0; no_mark(L"full-try"); }
     if (ending) {                                      /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
       map_leave();  /* Stop advertising DIM before restoring the center screen. */
-      if (ready && carplay_size && look()) { if (is.told) set_told(0); set_settings(0); log_sync(); }
+      if (ready) factory_size();
       map_end();                    /* an orderly end: the unit did not go down */
       ending = 2;
       if (phase >= WAITING) end_live(LIVE_NO);
@@ -841,7 +937,8 @@ static DWORD worker(void *unused)
     if (ready && now - listed > 2000) { listed = now; programs(); }
     int go = wanted && full;
     int news = phase >= OURS && ready && menu_news(now);
-    if (news || now - looked >= (phase || !ready ? 40u : 250u)) {
+    int closing = __atomic_load_n(&preview_closing, __ATOMIC_ACQUIRE);
+    if (news || (ready && preview_size && (!full || closing)) || now - looked >= (phase || !ready ? 40u : 250u)) {
       looked = now;
       static u32 searched;
       if (!ready) {
@@ -860,6 +957,7 @@ static DWORD worker(void *unused)
         LOGE("[car] DiPO.exe has ended");
         cancel_camera();
         __atomic_store_n(&view_menu, SAID_UNKNOWN, __ATOMIC_RELEASE);
+        stock_stream = 0;
         map_gone();
         calls = 0; ready = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
@@ -868,6 +966,8 @@ static DWORD worker(void *unused)
     }
     if (!ready) continue;
     if (looked == now) {
+      if (carplay_link != LINK_PHONE || is.status != SAID_CARPLAY || !is.stream || is.owner != OWNER_PHONE) stock_stream = 0;
+      whose_page(now, closing);
       u32 observed = is.status;
       if (phase == LENT && observed == SAID_CARPLAY && is_lent()) is.status = lent_word;
       __atomic_store_n(&view_menu, is.status, __ATOMIC_RELEASE);
@@ -901,13 +1001,19 @@ static DWORD worker(void *unused)
       }
       connecting = connected = 0;
       LOG("[car] CarPlay is to be shown; size %d", carplay_size);
+      known_small = joining = refresh = 0;
       tries = 0; changed = now - 1000;
       carplay_live = LIVE_ASKED;
       if (!open_ring()) { wanted = 0; end_live(LIVE_NO_RING); continue; }
       turn_to(WAITING);
     }
-    if (!go || carplay_link != LINK_PHONE) { LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone"); end_live(LIVE_NO); continue; }
+    if (!go || carplay_link != LINK_PHONE) {
+      if (word_may_come(now)) continue;
+      LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone");
+      end_live(LIVE_NO); continue;
+    }
 
+    if (is.status != SAID_CARPLAY || full != PLACE_FULL) joining = refresh = 0;
     if (is.status >= SAID_UNKNOWN) { changed = now; continue; }
     /* Panel Drive's parking recovery, adapted for an active preview tile.
      * Do not show buffered frames or forward touches over a system surface. */
@@ -929,8 +1035,15 @@ static DWORD worker(void *unused)
       if (phase != LENT) { tries = 0; changed = now; }
     }
     if (carplay_lent == 2 && now - lent_over > 3000) carplay_lent = 0;
-    /* if the menu said "CarPlay" last and this page is there all the same for three seconds, that is out of date */
-    if (phase == WAITING && (is.status == SAID_MEDIA || is.status == SAID_OTHER ? now - changed > 500 : is.status == SAID_CARPLAY && full == PLACE_FULL && now - changed > 3000)) {
+    /* Keep the normal three-second stale-menu guard on first entry.
+     * A confirmed handoff to the 480p player can resume sooner. */
+    int regular = is.status == SAID_MEDIA || is.status == SAID_OTHER;
+    int returning = is.status == SAID_CARPLAY && full == PLACE_FULL;
+    if (phase == WAITING && (regular || returning) &&
+        now - changed > (regular || stock_stream || refresh ? 500u : 3000u)) {
+      known_small = stock_stream;
+      joining = !tries && is.status == SAID_CARPLAY && is.stream && is.owner == OWNER_PHONE;
+      stock_stream = refresh = 0;
       if (tries++ >= 3 || !take()) { LOGE("[car] given up after %u tries", tries); int how = tries > 3 ? LIVE_NO_PICTURE : LIVE_NO_ANSWER; wanted = 0; end_live(how); continue; }
       before_draw = screen_drawn;
       since = decoded_at = GetTickCount(); decoded = buffered_at_take = video_pictures; need_key = 1; lost = 0; given = count.pictures;
@@ -940,6 +1053,20 @@ static DWORD worker(void *unused)
     if (phase != OURS) continue;
     speed(now);
 
+    /* A running factory stream may only send delta frames. Once back in
+     * fullscreen, ask once for a fresh start instead of timing out twice.
+     * Keep the normal initial menu wait and defer to all system views. */
+    if (joining && need_key && now - since > 500 && count.pictures - given >= 8 &&
+        is.owner == OWNER_PHONE && is.stream && word(build->status) == SAID_CARPLAY) {
+      joining = 0;
+      refresh = 1;
+      LOG("[car] refreshing factory stream for a key picture");
+      give_back(known_small);
+      changed = now;
+      continue;
+    }
+    if (!need_key) joining = 0;
+
     if (recovering && !need_key && carplay_live == LIVE_YES && screen_drawn != before_draw) {
       recovering = 0;
       LOG("[return] fresh picture %dx%d after %u ms", carplay_w, carplay_h, now - since);
@@ -948,7 +1075,7 @@ static DWORD worker(void *unused)
         (now - since > 4500 || (need_key && now - since > 1500 && count.pictures - given > 20))) {
       retried = 1;
       LOG("[return] retry once");
-      give_back(); changed = now; carplay_w = 0; carplay_live = LIVE_ASKED; need_key = 1;
+      give_back(0); changed = now; carplay_w = 0; carplay_live = LIVE_ASKED; need_key = 1;
       continue;
     }
     if (recovering && retried && now - since > 6500) {
@@ -971,7 +1098,7 @@ static DWORD worker(void *unused)
     if (why) {
       LOGE("[car] once more: %s; the last picture came %u ms ago, %u MB free", why, now - came, free_memory());
       if (count.pictures - given > 20 && now - decoded_at > 3000) video_sorted = 1;      /* perhaps it is that */
-      give_back(); changed = now; carplay_w = 0; carplay_live = LIVE_ASKED;
+      give_back(0); changed = now; carplay_w = 0; carplay_live = LIVE_ASKED;
     }
   }
   return 0;
