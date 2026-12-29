@@ -2,6 +2,14 @@
 
 Reviewed 28 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
 
+## Repository update on 28 December
+
+The first Homebrew catalog distributes the [0.4.0 source build](https://github.com/palmsnipe/volvo-carplay/tree/19b23fc6abc282a020c213bf1f14accf0c529d95). It keeps the same executable and version code.
+
+* [CarPlay Full 0.6.7](https://github.com/nis057489/Sensus_Fullscreen_Carplay/commit/aefdc5d8c5) and [Core after our pin](https://github.com/nis057489/Sensus-CarPlay-Core/compare/59d4c5e...fd06a1d) focus on the IHU 3.0 rendering path.
+* [Shrimpwoo 0.1.28](https://github.com/Shrimpwoo/Volvo_Sensus_Carplay_Fullscreen_60fps/tree/d556ce1eb4) adds parked touch diagnostics. Northline retains its existing gesture handling.
+* Track alew3’s [map cleanup](https://github.com/alew3/Sensus-CarPlay-Core/commit/9b90e1e952) and [adapter map sizes](https://github.com/alew3/Sensus-CarPlay-Core/commit/e5683a1c0c) separately. Check shutdown, reconnect and return of the Volvo map before adopting changes to display ownership.
+
 ## What changed
 
 | Source | What Northline uses | Limits |

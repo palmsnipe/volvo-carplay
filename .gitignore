@@ -6,3 +6,7 @@ __pycache__/
 *.log
 *.vbf
 *.zip
+
+# Only the versioned Northline archives referenced by the Homebrew catalog.
+!/packages/0x000000F2-*.zip
+/upload/

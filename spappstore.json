@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "Northline for Volvo Sensus",
+  "discoverable": false,
+  "maintainer": "palmsnipe",
+  "apps": [
+    {
+      "id": "0x000000F2",
+      "name": "Northline",
+      "version": "0.4.0",
+      "versionCode": 4,
+      "summary": "Experimental fullscreen wired CarPlay for Sensus IHU 3.2. Requires factory CarPlay. Optional driver map. Test only while parked. Do not combine with other players.",
+      "author": "palmsnipe",
+      "url": "packages/0x000000F2-0.4.0.zip",
+      "size": 421388,
+      "sha256": "7c6a4688f96784283ec496e445840bfe4c415d6b0f6afe3a36c2b44944b6059e",
+      "ihu": [
+        "3.2"
+      ],
+      "icon": "images/0x000000F2.png"
+    }
+  ]
+}

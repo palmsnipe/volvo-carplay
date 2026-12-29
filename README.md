@@ -2,16 +2,30 @@
 
 Northline is a single-purpose CarPlay app for **Volvo Sensus IHU 3.2** with factory wired CarPlay enabled. It requests a **748 × 856** picture on the center display. Open the app with a connected iPhone and it requests full view automatically. Without a phone it shows connection status. The home tile previews the picture and a tap returns to full view.
 
-**Experimental 0.4.0 · Build from source · Not yet validated in a vehicle**
+**Experimental 0.4.0 · Homebrew repository · Not yet validated in a vehicle**
 
 > [!CAUTION]
 > Unofficial software can damage the head unit. Northline relies on the factory projection session and changes its running display settings in memory. A crash can interrupt cleanup. The factory view can stay black while another player is active. No recovery from a head-unit boot loop has been demonstrated. Keep automatic startup disabled and test only while parked. Do not run multiple CarPlay players together.
+
+## Install through Homebrew
+
+With [Sensus Homebrew](https://github.com/aaayd/SPAppstore) already installed and online, open **Repositories → Add repository** and enter this address.
+
+```text
+palmsnipe/volvo-carplay
+```
+
+1. Park first, disconnect the iPhone and leave automatic startup disabled. Confirm **IHU 3.2** and working factory wired CarPlay. Do not override an incompatibility warning or install alongside Lysview or another fullscreen player.
+2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.0** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
+3. Wait for Homebrew to finish and follow any restart prompt. Open **Northline** and plug in the iPhone. Check center video and touch before trying the [optional driver map](#optional-driver-display).
+
+The [catalog](spappstore.json) is public and deliberately omitted from Discover during vehicle testing. No USB stick, build tools or separate download are needed. This is package `0x000000F2`, version code `4`, part `86486272AD`. If you already have 0.4.0, there is no newer build here. For future updates check the source in **Installed** and refresh **Repositories**. [Homebrew tracks the installation source](https://github.com/aaayd/SPAppstore/blob/main/docs/repositories.md). Adding a repository alone does not install an app or switch its source.
 
 ## Northline 0.4.0
 
 Plug in your iPhone and tap **Northline**. No dashboard, extra launcher or setup prompt covers CarPlay. The phone negotiates its screens when it connects. If Sensus connected first, a reconnect with Northline open can be necessary for full size or the driver map.
 
-This release uses the current CarPlay Core H.264 reader for both screens. Northline keeps its IHU 3.2 session handling. It retries a late video queue, gives back the driver display on exit and checks for a stale picture on the next launch. A hidden instrument map stays hidden. [Integration notes](UPSTREAM.md) explain the source choices and open issues.
+This release uses the pinned CarPlay Core H.264 reader for both screens. Northline keeps its IHU 3.2 session handling. It retries a late video queue, gives back the driver display on exit and checks for a stale picture on the next launch. A hidden instrument map stays hidden. [Integration notes](UPSTREAM.md) explain the source choices and open issues.
 
 On compatible graphics drivers, Northline now tries EGL image sharing on the first full-size picture. It checks pixels before using decoder buffers directly and waits for the GPU before releasing them. Shrimpwoo 0.1.17 requires direct rendering at full size. Northline keeps the shared and texture-upload fallbacks for units where direct rendering fails. The benchmark reports which paths actually ran.
 
@@ -54,19 +68,11 @@ python tests/test_unit.py
 python tests/test_speed.py
 ~~~
 
-For a build alone, install [requirements.txt](requirements.txt) and run `python build.py`. This produces the ARM app in `build/pkg`, an offline repository ZIP and a Homebrew USB package.
-
-### Homebrew on the car
-
-1. Verify the VBF with `(cd build/Homebrew-0.4.0 && shasum -a 256 -c SHA256SUMS)`. Copy the **contents** of `build/Homebrew-0.4.0/USB` to a FAT32 stick. Omit the empty `Northline-logs` folder to skip log copying.
-2. While parked, unplug the iPhone. Leave automatic startup disabled. Follow [CarPlay Full's compatibility guidance](https://github.com/nis057489/Sensus_Fullscreen_Carplay/tree/81d508be6bb0748cdb5a423283f75166843d1a45) about other players. Do not install alongside Lysview or another fullscreen player.
-3. Open **Homebrew → Repositories → Install from USB → Northline** and inspect `Northline-0.4.0.vbf`. Package ID `0x000000F2`, version code 4 and part `86486272AD` identify this build. The ID is provisional. Proceed only for **Not installed yet** or a verified update of Northline 0.1.0, 0.2.0 or 0.3.0. A conflict can still have an Install button. Cancel any unrelated replacement or unexpected state.
-4. After Homebrew finishes, open Northline and then connect the iPhone. If it stays at 748 × 480, try one reconnect. If needed let the head unit restart without the phone before opening Northline again.
-
-This repository does not publish a Homebrew catalog. Use the app-only VBF through Homebrew.
+For a build alone, install [requirements.txt](requirements.txt) and run `python build.py`. This produces the ARM app in `build/pkg`, a ZIP for the repository and a local VBF. Only the ZIP goes in the catalog. See [Publishing updates](RELEASING.md).
 
 ### What the tests establish
 
+* Homebrew 1.6.0’s desktop service read the catalog, installed all 16 files and both icons on simulated storage, then removed the app. This checks packaging. Vehicle registration and startup still need a parked test.
 * The Qt page tests exercise the layout, connection prompts, tap routing and optional counters using PySide6.
 * The 111 ARM scenarios run the built executable in Unicorn. They cover camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
 * The work counters in [tests/speed.json](tests/speed.json) track this fork with Zig 0.17.1. The full-view sample delivered 120 simulated pictures and drew all 120. These counters do not measure real frame rate, GPU time or touch latency.
@@ -77,7 +83,7 @@ This repository does not publish a Homebrew catalog. Use the app-only VBF throug
 1. Open Northline with the iPhone unplugged. Tap **Driver map / Diagnostics** in the tile to enter full view. If the startup guard offers **Use the full size**, investigate the previous shutdown first. Leave the driver display off for the first run.
 2. Tap **Arm 60 s test**. Tap again to cancel. Connect the iPhone and open full view if needed. The timer starts only with a live 748 × 856 picture. Keep that view open for the countdown. Use the same moving content for comparisons. A static screen may receive few new pictures.
 3. When the countdown ends, unplug the phone and leave Northline open in full view. The button shows the result. A system interruption, loss of video, leaving full view, a long sampling pause or an orderly early exit can produce a partial report. A crash may leave only the log and some samples.
-4. Insert the stick with the **Northline-logs** folder. Wait for **Logs copied to USB** and let USB activity settle before removing it. If the phone and stick share a port they can be used in sequence. A retry resumes at the last byte. With multiple marked sticks, copying pauses until only one remains.
+4. **Optional log export.** Insert a stick with an empty **Northline-logs** folder at its root. Wait for **Logs copied to USB** and let USB activity settle before removing it. If the phone and stick share a port they can be used in sequence. A retry resumes at the last byte. With multiple marked sticks, copying pauses until only one remains.
 
 Each session has a numbered log. **stats-####.csv** records roughly one row per second, with elapsed and interval milliseconds, received pictures, decoder output, fresh draws, swaps by path and the DIM, live and borrowed-display states. Driver display columns include decoder outputs, cluster draws, display state, route source and requested rate. See [the log key](UPSTREAM.md#reading-a-parked-test). Rows are counts during each interval. **brief-####.txt** gives the test number, duration, size, completion status, average swaps per second, totals, longest gap and gaps over 100 ms including the edges of the sample. Several tests in one app session share files. A fresh swap is a Qt frame-swapped callback following a new picture. It cannot establish physical panel refresh or touch latency. The separate **Show FPS** badge counts draws. Northline uses USB text reports instead of Shrimpwoo's QR format.
 
@@ -101,7 +107,7 @@ Reviewed on 28 December 2026. The links identify the source revisions and distin
 | [aaayd / Homebrew](https://github.com/aaayd/SPAppstore), [SampleRepo](https://github.com/aaayd/SPAppstore-SampleRepo) and [SPAppstore-Repo](https://github.com/aaayd/SPAppstore-Repo/tree/beta) | SensusAuto and SensusMirror contributed the window, video, H.264, logging and emulator foundations. Homebrew supplies packaging conventions and build tools. |
 | [X119 and OpenIHU contributors](https://github.com/x119/OpenIHU), [sls13n / sensus-capture](https://github.com/sls13n/sensus-capture) and [sensus-ihu](https://github.com/sls13n/sensus-ihu) | CE runtime and SDK, screen geometry, and research on the Sensus Qt interfaces. |
 | [alew3 / Core fixes](https://github.com/alew3/Sensus-CarPlay-Core/tree/6ea9029ddd1f2d3d143a5db54474b95454b74eff) | Adapted [delayed queue](https://github.com/alew3/Sensus-CarPlay-Core/pull/5), [decoder shutdown](https://github.com/alew3/Sensus-CarPlay-Core/pull/6), [formatting](https://github.com/alew3/Sensus-CarPlay-Core/pull/7), [map recovery](https://github.com/alew3/Sensus-CarPlay-Core/pull/9), [clean exit](https://github.com/alew3/Sensus-CarPlay-Core/pull/10), [display thread cleanup](https://github.com/alew3/Sensus-CarPlay-Core/pull/12) and related ARM tests. |
-| [CarPlay Full 0.6.6](https://github.com/nis057489/Sensus_Fullscreen_Carplay/tree/0e722cbb7a2c67df07830c68d3e16c96264b9149) | Audio priority and lifecycle reference. [Current Core](https://github.com/nis057489/Sensus-CarPlay-Core/tree/59d4c5e1fb3eccef2a0c214d3071ce632841992c) supplies the H.264 update. |
+| [CarPlay Full 0.6.6](https://github.com/nis057489/Sensus_Fullscreen_Carplay/tree/0e722cbb7a2c67df07830c68d3e16c96264b9149) | Audio priority and lifecycle reference. [Pinned Core](https://github.com/nis057489/Sensus-CarPlay-Core/tree/59d4c5e1fb3eccef2a0c214d3071ce632841992c) supplies the H.264 update. |
 
 ### Other projects reviewed
 
