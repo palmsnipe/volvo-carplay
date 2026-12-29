@@ -36,7 +36,7 @@ STORIES.extend(("awayunplug", "awayclose", "awayunplug_new", "awayclose_new",
 STORIES.extend(("glluma", "glchroma", "glrepeat", "gldirect", "gldirect_new", "glshared", "glstale", "glcamera"))
 STORIES.extend(("flagstart", "flagdirect", "flagmap", "flagcamera", "flagcall"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
-STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
+STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext", "loghistory", "logbudget", "loglarge", "logorder"))
 STORIES.extend(("cancelwait", "cancelbusy", "cancelsize", "cancelqueue", "cancelcable",
                 "recoverbusy", "parkburst", "parkburst_new"))
 STORIES.extend(("presslate", "presslate_new", "pressnear", "pressolder", "pressbefore",
@@ -374,6 +374,11 @@ def on_call(_uc, at, _size, _):
     elif n == "WriteFile":
         f, data = files[arg(0)], bytes(uc.mem_read(arg(1), arg(2)))
         r = 1
+        if STORY == "logorder" and "Run001" in f.name:
+            basename = os.path.basename(f.name)
+            log_io.setdefault("writes", []).append(basename)
+            if basename == "view-0003.log" and now < 18000:
+                data = data[:2]
         if STORY in ("logshort", "logfull") and os.path.basename(f.name) == "view-0001.log" and "Run" not in f.name:
             if STORY == "logfull" and now < 14000:
                 data, r = b"", 0
@@ -2126,7 +2131,7 @@ def again():
     check("but only this once", not os.path.exists(real(HOME + "data\\full-try")))
     press(1, 1); advance(600); check("and a tap sets it", picture_size() == Car.OURS)
     check("manual retry re-arms guard", os.path.exists(real(HOME + "data\\full-try")))
-    advance(12000); to = real("\\UH3\\Northline-logs\\Run001"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
+    advance(12000); to = real("\\UH3\\Northline-logs\\Run001"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (1, 4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
 
 
 def tile():
@@ -2447,19 +2452,71 @@ def rollover(previous, current):
     folder = os.path.join(dest, "Run001")
     check("current run advances across 9999", "[log] run %d," % current in the_log())
     names = {"view-%04d.log" % current}
-    for i in previous[-3:]:
+    for i in previous[-9:]:
         for fmt in ("view-%04d.log", "stats-%04d.csv", "brief-%04d.txt"):
             names.add(fmt % i)
-    check("USB includes exactly three retained runs and this one", set(os.listdir(folder)) == names, os.listdir(folder))
+    check("USB includes exactly nine retained runs and this one", set(os.listdir(folder)) == names, os.listdir(folder))
     check("previous data survives unchanged", all(open(os.path.join(folder, name), "rb").read() == b"saved"
           for name in names if name != "view-%04d.log" % current and os.path.exists(os.path.join(folder, name))))
     check("oldest session retired locally", not os.path.exists(real(HOME + "data\\out\\view-%04d.log" % previous[0])))
 
 
-def logwrap(): rollover([9996, 9997, 9998, 9999], 1)
+def logwrap(): rollover(list(range(9990, 10000)), 1)
 
 
-def lognext(): rollover([9997, 9998, 9999, 1], 2)
+def lognext(): rollover(list(range(9991, 10000)) + [1], 2)
+
+
+def loghistory():
+    rollover(list(range(1, 11)), 11)
+
+
+def logorder():
+    for n in range(1, 4):
+        put(HOME + "data\\out\\view-%04d.log" % n, b"saved")
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest)
+    start(); advance(11000)
+    check("current session first, short history write pauses export",
+          props["usbState"] == -1 and log_io["writes"][:2] == ["view-0004.log", "view-0003.log"], log_io)
+    advance(11000)
+    check("retry completes in order without repeating a prefix", props["usbState"] == 2
+          and log_io["writes"][-3:] == ["view-0003.log", "view-0002.log", "view-0001.log"]
+          and open(os.path.join(dest, "Run001", "view-0003.log"), "rb").read() == b"saved", log_io)
+
+
+def logbudget():
+    # The limit includes reports. A single extra byte retires a whole run.
+    folder = HOME + "data\\out\\"
+    for n in range(1, 6):
+        put(folder + "view-%04d.log" % n, b"x")
+    put(folder + "brief-0002.txt", b"")
+    limit = 75 * 512 * 1024
+    for n in (3, 4, 5):
+        name = folder + "stats-%04d.csv" % n
+        put(name, b"")
+        os.truncate(real(name), limit // 3 - 1)
+    put(folder + "other.log", b"private")
+    start(); advance(1000)
+    names = set(os.listdir(real(folder))) - {"SD2#APL#DiPO.exe", "copy-0001.log", "programs.txt"}
+    expected = {"view-0006.log", "other.log"} | {fmt % i for i in (3, 4, 5)
+                for fmt in ("stats-%04d.csv", "view-%04d.log")}
+    check("newest sessions fit exactly and older reports leave with their log", names == expected, names)
+
+
+def loglarge():
+    folder = HOME + "data\\out\\"
+    put(folder + "view-0001.log", b"old")
+    put(folder + "view-0002.log", b"saved")
+    put(folder + "stats-0001.csv", b"")
+    os.truncate(real(folder + "stats-0001.csv"), 0xffffffff)
+    os.makedirs(real("\\UH10\\Northline-logs"))
+    start(); advance(1000)
+    names = {"view-0002.log", "view-0003.log"}
+    check("huge companion cannot wrap the count", set(os.listdir(real(folder))) == names | {"SD2#APL#DiPO.exe", "copy-0001.log", "programs.txt"})
+    if not fails:
+        advance(11000)
+        check("only retained sessions exported", set(os.listdir(real("\\UH10\\Northline-logs\\Run001"))) == names)
 
 
 # Northline 0.4.3. A partial decoder output must never count as a fresh picture.

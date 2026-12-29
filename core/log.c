@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.4 on 2026-12-29. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.4.12 on 2026-12-29. See NOTICE.txt and README.md.
 /* log.c - the log. A line goes into memory and a thread takes it to the disk five times a second, so writing one costs no time
  * where it is written. Every run has a file of its own in data\out, and only the last ones are kept. Nothing private belongs into a line.
  * From SensusMirror. */
@@ -7,7 +7,9 @@
 
 #define ROOM (512 * 1024u)
 #define FILE_MOST (6u * 1024 * 1024)                   /* then only what matters, and nothing after twice that */
-#define RUNS 3
+#define RUNS 9
+#define HISTORY_BYTES (75u * 512 * 1024)   /* 3 × (12 MiB log + 512 KiB queue) */
+static int retained;
 #define LAST_RUN 9999
 const core_app *core;
 static wchar_t g_out[300];
@@ -190,7 +192,7 @@ static DWORD stick_thread(void *unused)
 {
   static WIN32_FIND_DATAW r;
   static wchar_t folder[224], path[340], marker[200];
-  int previous = 0;
+  int previous = 1;
   (void)unused;
   touch_stack(4);
   for (;;) {
@@ -221,7 +223,7 @@ static DWORD stick_thread(void *unused)
         wsprintfW(marker, L"%s\\Run%03d", path, i);
         if (CreateDirectoryW(marker, 0)) {
           wsprintfW(folder, L"%s", marker);
-          previous = RUNS;
+          previous = 1;
           break;
         }
         if (!folder_exists(marker)) break;
@@ -229,12 +231,12 @@ static DWORD stick_thread(void *unused)
     }
     if (!folder[0]) { usb_status(-1); continue; }
     usb_status(1);
-    int ok = 1;
-    for (; previous > 0; --previous) {
+    /* A slow or full stick gets the most recent evidence first. */
+    int ok = copy_run(folder, run);
+    for (; previous <= retained; ++previous) {
       int index = run - previous;
       if (!copy_run(folder, index > 0 ? index : index + LAST_RUN)) { ok = 0; break; }
     }
-    if (!copy_run(folder, run)) ok = 0;
     if (!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ||
         __atomic_load_n(&stalled, __ATOMIC_ACQUIRE)) usb_status(-1);
     else usb_status(bench_pending() ? 1 : 2);
@@ -260,12 +262,16 @@ static void log_start(void)
 {
   WIN32_FIND_DATAW r;
   int last = 0, low = 0;
+  u32 bytes[RUNS] = {0};
+  retained = RUNS;
   lock_init(&lk);
   mem = ihu_alloc(ROOM);
   wsprintfW(g_out, L"%sout", core->data);
   CreateDirectoryW(g_out, 0);
-  wsprintfW(file, L"%s\\*", g_out);
-  for (int pass = 0; pass < 2; pass++) {
+  /* Locate the newest number, then count each session as a group.
+   * Only an over-budget history needs another directory scan. */
+  for (int pass = 0; pass < 3; pass++) {
+    wsprintfW(file, L"%s\\*", g_out);
     HANDLE h = FindFirstFileW(file, &r);
     if (h == INVALID_HANDLE_VALUE) break;
     do {
@@ -278,14 +284,27 @@ static void log_start(void)
       }
       int age = last - n;
       if (age < 0) age += LAST_RUN;
-      if (age >= RUNS) {
+      if (age >= retained) {
         wsprintfW(file, L"%s\\%s", g_out, r.cFileName);
         DeleteFileW(file);
+      } else if (pass == 1) {
+        if (r.nFileSizeHigh || bytes[age] > HISTORY_BYTES ||
+            r.nFileSizeLow > HISTORY_BYTES - bytes[age])
+          bytes[age] = HISTORY_BYTES + 1;
+        else bytes[age] += r.nFileSizeLow;
       }
     } while (FindNextFileW(h, &r));
     FindClose(h);
-    // The high end coexists with 0001..0003 only during rollover.
+    // The high end coexists with 0001..0009 only during rollover.
     if (!pass && last == LAST_RUN && low) last = low;
+    if (pass == 1) {
+      u32 left = HISTORY_BYTES;
+      for (int i = 0; i < RUNS; ++i) {
+        if (bytes[i] > left) { retained = i; break; }
+        left -= bytes[i];
+      }
+      if (retained == RUNS) break;
+    }
   }
   run = last = last % LAST_RUN + 1;
   wsprintfW(file, L"%s\\view-%04d.log", g_out, last);

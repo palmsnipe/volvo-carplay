@@ -4,7 +4,7 @@ Northline brings together the latest improvements and bug fixes from [community 
 
 The goal is simple. Plug in your iPhone and tap **Northline**. CarPlay fills the available **748 × 856** center view, with no extra dashboard. The home tile previews the picture. Tap it to return to fullscreen. The app requires factory wired CarPlay and targets **IHU 3.2 only**.
 
-**Experimental 0.4.11 · Homebrew repository · Not yet validated in a vehicle**
+**Experimental 0.4.12 · Homebrew repository · Not yet validated in a vehicle**
 
 > [!CAUTION]
 > **Park Assist warning, 29 December 2026.** We recommend postponing in-car testing of all versions. A [2019 XC40 owner using Lysview](https://github.com/Lystic317/lysviewv2.0/issues/10) reported a head-unit reboot and later loss of engine and dashboard operation following repeated Park Assist alerts. The cause, head-unit revision and relevance to Northline are unknown. Do not attempt to reproduce this in a vehicle. Keep automatic startup disabled.
@@ -22,12 +22,18 @@ palmsnipe/volvo-carplay
 ```
 
 1. Park first, disconnect the iPhone and leave automatic startup disabled. Confirm **IHU 3.2** and working factory wired CarPlay. Do not override an incompatibility warning or install alongside Lysview or another fullscreen player.
-2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.11** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
+2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.12** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
 3. Wait for Homebrew to finish and follow any restart prompt. Open **Northline** and plug in the iPhone. Check center video and touch before trying the [optional driver map](#optional-driver-display).
 
 The [catalog](spappstore.json) is public and deliberately omitted from Discover during vehicle testing. No USB stick, build tools or separate download are needed. This is package `0x000000F2`, version code `12`, part `86486272AL`. Versions 0.4.7, 0.4.6, 0.4.5, 0.4.4, 0.4.3, 0.4.2, 0.4.1 and 0.4.0 remain in the catalog under **Versions**. Reinstalling an older package requires a functioning Homebrew installation. For future updates check the source in **Installed** and refresh **Repositories**. [Homebrew tracks the installation source](https://github.com/aaayd/SPAppstore/blob/main/docs/repositories.md). Adding a repository alone does not install an app or switch its source.
 
-## What changed in 0.4.11
+## What changed in 0.4.12
+
+A few restarts could erase the session you wanted to diagnose. Following [alew3’s log retention work](https://github.com/alew3/Sensus-CarPlay-Core/pull/22), Northline now keeps up to nine earlier sessions. Their logs and benchmark reports share a 37.5 MiB limit. The current session is separate. Longer sessions leave room for fewer earlier ones.
+
+USB export remains opt-in. It starts with the current session and copies only Northline’s own logs and reports. Export important logs before downgrading because older versions keep less history. [Storage tests and limits](UPSTREAM.md#0412--diagnostic-history)
+
+### Carried forward from 0.4.11
 
 Northline skips a picture when the graphics driver rejects either its brightness or color texture during allocation. It retries on a later picture and slows down repeated attempts. If a shared or direct EGL draw reports an OpenGL error, Northline switches to copying video frames for the rest of that run. The simulated phone stayed connected through the change.
 
@@ -41,7 +47,7 @@ This temporary change leaves the saved startup preference alone. Reopening North
 
 ### Carried forward from 0.4.9
 
-Northline now skips pictures that the hardware decoder marks as damaged, even when the buffer holds the expected number of bytes. In simulation, 0.4.8 could show these pictures and request fullscreen too early after a call or the reversing camera. In 0.4.11 the app waits for usable video. Repeated errors can leave a blank view or a frozen picture.
+Northline now skips pictures that the hardware decoder marks as damaged, even when the buffer holds the expected number of bytes. In simulation, 0.4.8 could show these pictures and request fullscreen too early after a call or the reversing camera. In 0.4.12 the app waits for usable video. Repeated errors can leave a blank view or a frozen picture.
 
 This change covers the center display and optional hardware map decoder. It does not resolve the Park Assist report. [Decoder checks and limits](UPSTREAM.md#049--damaged-frames)
 
@@ -70,7 +76,7 @@ We reproduced this failure by dropping an event in the ARM simulator. Camera rec
 ### Carried forward from 0.4.4
 
 * **Startup.** If Qt refuses the main timer, Northline retries and uses the slower layout timer to keep connection status and playback responsive. Updates can take longer in this mode.
-* **Diagnostics.** Northline retries unfinished writes and flushes. It reports a storage problem if logging is still stalled during a USB copy. After run 9999, numbering wraps to 0001 and advances normally, keeping the previous three runs available for export.
+* **Diagnostics.** Northline retries unfinished writes and flushes. It reports a storage problem if logging is still stalled during a USB copy. After run 9999, numbering wraps to 0001 and advances normally, keeping up to nine earlier runs available for export.
 
 We reproduced these failures in the ARM simulator. See the [test conditions and limits](UPSTREAM.md#044--startup-and-diagnostics).
 
@@ -141,11 +147,11 @@ For a build alone, install [requirements.txt](requirements.txt) and run `python 
 
 ### What the tests establish
 
-* Homebrew 1.6.0’s desktop service read the catalog, installed all 16 files and both icons on simulated storage, switched from 0.4.11 to 0.4.10 and back, then removed the app. A sample data file survived both changes. This checks packaging. Vehicle registration and startup remain unverified.
+* Homebrew 1.6.0’s desktop service read the catalog, installed all 16 files and both icons on simulated storage, switched from 0.4.12 to 0.4.11 and back, then removed the app. A sample data file survived both changes. This checks packaging. Vehicle registration and startup remain unverified.
 * The Qt page tests exercise the layout, connection prompts, tap routing and optional counters using PySide6.
-* The 213 ARM scenarios run the built executable in Unicorn. They cover texture allocation failures, EGL draw errors, canceled decoder work, repeated system overlays, stale and delayed taps, clock rollover, unavailable touch input, missed picture notifications, timer failures, interrupted log writes, log numbering, incomplete and corruption-flagged decoder output, factory handoffs, disconnects before and after closing, briefly visible startup tiles, camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
+* The 217 ARM scenarios run the built executable in Unicorn. They cover texture allocation failures, EGL draw errors, canceled decoder work, repeated system overlays, stale and delayed taps, clock rollover, unavailable touch input, missed picture notifications, timer failures, interrupted log writes, log numbering, history limits, incomplete and corruption-flagged decoder output, factory handoffs, disconnects before and after closing, briefly visible startup tiles, camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
 * The work counters in [tests/speed.json](tests/speed.json) track this fork with Zig 0.17.1. The full-view sample delivered 120 simulated pictures and drew all 120. These counters do not measure real frame rate, GPU time or touch latency.
-* In a separate Windows CE 7 QEMU lab with an XC40 display profile, the 0.4.11 app installed by the Homebrew desktop service started and transitioned through expanded, fullscreen, collapsed, reopened and hidden states. That lab supplied the IVI interface. The factory session, physical camera, actual USB storage and iPhone were absent. The lab image and vehicle files are excluded.
+* In a separate Windows CE 7 QEMU lab with an XC40 display profile, the 0.4.12 app installed by the Homebrew desktop service started and transitioned through expanded, fullscreen, collapsed, reopened and hidden states. That lab supplied the IVI interface. The factory session, physical camera, actual USB storage and iPhone were absent. The lab image and vehicle files are excluded.
 
 ## Parked benchmark
 
@@ -160,7 +166,7 @@ Each session has a numbered log. **stats-####.csv** records roughly one row per 
 
 ## Diagnostics and recovery
 
-To opt in to USB copying, create an empty folder named `Northline-logs` at the root of one USB stick. The app looks for a single matching numeric UH mount about every ten seconds while running. It creates a new numbered folder, copies up to three retained sessions and appends to the current one. For example, look for `Northline-logs/Run001/view-0001.log`. The latest lines can still be buffered when power is lost. Current touch logs omit coordinates. Logs can include program names, timing, crash addresses and older runs with touch coordinates. Review it privately before sharing any excerpt.
+To opt in to USB copying, create an empty folder named `Northline-logs` at the root of one USB stick. The app looks for a single matching numeric UH mount about every ten seconds while running. It creates a new numbered folder, copies the current session first, then up to nine earlier sessions starting with the newest, and continues appending to the current one. For example, look for `Northline-logs/Run001/view-0001.log`. The latest lines can still be buffered when power is lost. Current touch logs omit coordinates. Logs can include program names, timing, crash addresses and older runs with touch coordinates. Review it privately before sharing any excerpt.
 
 Home can leave the app running. Normal exit attempts to restore the factory size for the next phone connection. After an interrupted run, collect diagnostics before relaunching or uninstalling. If the unit remains responsive, disconnect the phone, disable autostart, remove the app in Homebrew if needed and let the head unit fully restart without Northline. Verify stock operation before any further tests. Stop if normal operation does not return.
 

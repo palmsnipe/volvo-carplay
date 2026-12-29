@@ -117,3 +117,8 @@ Texture allocation checks and EGL draw recovery inspired by ZsomborRajki's
 iPlayView. Independent implementation and ARM tests.
 https://github.com/ZsomborRajki/iPlayView/pull/47
 https://github.com/ZsomborRajki/iPlayView/commit/f24ce92546519d7f94e80e35378dc4dee881c860
+
+Northline 0.4.12, 2026-12-29. Changes by palmsnipe.
+Bounded log history inspired by alew3's CarPlay Core work. Independent
+implementation for Northline logs and benchmark reports, with ARM tests.
+https://github.com/alew3/Sensus-CarPlay-Core/pull/22
