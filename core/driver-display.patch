@@ -313,7 +313,7 @@
 +        if (accepted) { config_n = 0; bad = 0; } else bad++;
          if (bad > 3 || broken > 20) {
            LOGE("[video] the decoder is started anew");
-@@ -631,2 +646,24 @@
+@@ -631,2 +646,26 @@
 +/* Northline 0.4.3. Check each OMX output before either copying it or
 + * handing it directly to EGL. An output can be nonempty yet contain only
 + * the brightness plane. Do not signal playback or camera recovery for it.
@@ -321,6 +321,8 @@
 + * least that payload, and space for the actual rows in the allocation. */
 +static int frame_ready(const omx_buffer *b)
 +{
++  enum { OMX_BUFFERFLAG_DATACORRUPT = 1u << 3 };
++  if (b->flags & OMX_BUFFERFLAG_DATACORRUPT) return 0;  /* Even a sync picture can be damaged. */
 +  const u32 *p = port[1];
 +  u32 pitch = p[14] ? p[14] : ((u32)now.w + 31u) & ~31u;
 +  u32 lines = p[15] ? p[15] : p[13];
@@ -338,13 +340,13 @@
 +
  static DWORD taker(void *unused)
  {
-@@ -636,4 +673,5 @@
+@@ -636,4 +675,5 @@
    (void)unused;
    touch_stack(8);
-+  u32 partial = 0;
++  u32 rejected = 0;
    for (;;) {
      WaitForSingleObject(filled_event, 250);
-@@ -641,11 +679,21 @@
+@@ -641,11 +681,21 @@
        omx_buffer *b = 0;
        int run;
 -      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; lock_out(&lk);
@@ -357,25 +359,25 @@
        if (b->filled) {
 -        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x, brightness of its middle %u", b->filled, b->flags, b->data[b->offset + port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2]); }
 +        if (!frame_ready(b)) {
-+          if (!partial++)
-+            LOG("[video] incomplete NV12 output, filled %u, offset %u, capacity %u", b->filled, b->offset, b->room);
++          if (!rejected++)
++            LOG("[video] rejected NV12 output, flags %x, filled %u, offset %u, capacity %u", b->flags, b->filled, b->offset, b->room);
 +          refill(b);
 +          continue;
 +        }
-+        if (partial) {
-+          LOG("[video] resumed after %u incomplete outputs", partial);
-+          partial = 0;
++        if (rejected) {
++          LOG("[video] resumed after %u rejected outputs", rejected);
++          rejected = 0;
 +        }
 +        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x", b->filled, b->flags); }
          broken = 0;                                    /* it copes */
          u32 a = GetTickCount() - came_at(b);
-@@ -714,4 +762,5 @@
+@@ -714,4 +764,5 @@
    slot_out = slot_in; slots_full = 0; video_failed = 0; wanted = 1; asked++;
    lock_out(&lk);
 +  SetEvent(room);
    SetEvent(work);
  }
-@@ -721,4 +770,5 @@
+@@ -721,4 +772,5 @@
    if (!work) return;
    lock_in(&lk); wanted = 0; asked++; lock_out(&lk);
 +  SetEvent(room);

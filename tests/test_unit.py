@@ -31,6 +31,7 @@ STORIES.extend(("nextphone", "mapleaves", "mapcut", "mapcomes", "mapolder", "map
 STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlasttile", "ownturn", "ownback",
                 "ownend", "ownrace", "guard_return", "guard_interrupted", "ownpreview", "owninterrupt", "owncall",
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
+STORIES.extend(("flagstart", "flagdirect", "flagmap", "flagcamera", "flagcall"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
 STORIES.extend(("cancelwait", "cancelbusy", "cancelsize", "cancelqueue", "cancelcable",
@@ -254,6 +255,7 @@ uc.mem_map(Share.AT, Share.SIZE)
 class Decoder:
     reject_until, rejected = 0, []
     luma_only = False
+    damaged = False
     comp, cb, state, ports, buffers, inputs, free_out, given, made, freed, delay, deaf, ready = 0, 0, 1, {}, {0: [], 1: []}, [], [], [], 0, 0, 0, False, 0
     use, open_ = "", 0
 
@@ -994,6 +996,10 @@ def decode(d_):
         uc.mem_write(u32(out + 8) + p[14] * p[15], b"\xC0" * 8)
         for at in (0, p[14] * p[15]): uc.mem_write(u32(out + 8) + at + p[14] * 3, bytes((7 * i + d_.made) % 251 for i in range(p[14])))      # a row of its own in each picture
         w32(out + 0x10, p[14] * p[15] * 3 // 2); w32(out + 0x38, *stamp); w32(out + 0x40, 0x10); d_.made += 1
+        if STORY.startswith("flag"):
+            # Full NV12 payload, ENDOFFRAME, alternating sync / ordinary frames.
+            flags = 0x10 | (0x20 if d_.made % 2 else 0)
+            w32(out + 0x40, flags | (0x08 if d_.damaged else 0))
         if STORY == "visiblebytes":
             w32(out + 0x10, 748 * 856 * 3 // 2)
         if d_.luma_only:  # OMX has returned the brightness plane without any chroma
@@ -2339,6 +2345,59 @@ def lognext(): rollover([9997, 9998, 9999, 1], 2)
 
 
 # Northline 0.4.3. A partial decoder output must never count as a fresh picture.
+def flagstart():
+    connected(); Decoder.damaged = True; press(2, 1)
+    check("full buffers were recycled", until(lambda: Decoder.made >= 12, 3000))
+    check("no first picture on a decoder error", "at" not in drawn and props["live"] != 2, props)
+    Decoder.damaged = False
+    check("both good sync and regular pictures play", until(lambda: props["live"] == 2, 900))
+    n = drawn.get("n", 0); advance(500)
+    check("sustained output", drawn.get("n", 0) >= n + 20)
+
+
+def flagdirect():
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000)
+    check("direct drawing active", drawn["shared"] and Share.seen[-1] < Share.AT)
+    Decoder.damaged = True; advance(100)
+    last, made = drawn["n"], Decoder.made; advance(350)
+    check("damaged pictures recycled without replacing the last good frame",
+          drawn["n"] == last and Decoder.made - made >= 12, (drawn["n"] - last, Decoder.made - made))
+    Decoder.damaged = False; advance(500)
+    check("direct playback resumes", drawn["n"] >= last + 20 and not Share.failed)
+
+
+def flagmap():
+    Decoder.damaged = True; map_on(30, way=1)
+    check("flagged map frames received", until(lambda: Decoder.made >= 12, 4000))
+    check("no damaged map displayed", not Dim.led, len(Dim.led))
+    Decoder.damaged = False
+    check("valid map frames resume", until(lambda: len(Dim.led) > 10, 1800))
+
+
+def flagcamera():
+    camera_tile()
+    check_flagged_return()
+
+
+def flagcall():
+    camera_live()
+    Car.menu(1); advance(350); place(3); advance(800)
+    check("call retains priority", props["lent"] == 1 and not full_requests and not Car.stream, props)
+    check_flagged_return()
+
+
+def check_flagged_return():
+    Decoder.damaged = True
+    before = Decoder.made; Car.menu(6)
+    check("damaged output arrived after dismissal", until(lambda: Decoder.made >= before + 12, 2200))
+    advance(350)
+    check("no fullscreen request for damaged output", not full_requests and props["live"] != 2, full_requests)
+    Decoder.damaged = False
+    check("clean video triggers a return", until(lambda: len(full_requests) == 1, 2000), full_requests)
+    advance(700)
+    check("one return", len(full_requests) == 1 and props["live"] == 2, full_requests)
+
+
 def partialstart():
     connected(); Decoder.luma_only = True; press(2, 1)
     check("the decoder returned partial frames", until(lambda: Decoder.made >= 6, 3000))

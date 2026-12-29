@@ -101,3 +101,8 @@ Northline 0.4.8, 2026-12-29. Changes by palmsnipe.
 Cancel obsolete hardware decoder input waits and retries on stop and resize.
 Thanks to ZsomborRajki for the iPlayView cancellation report and proposal.
 https://github.com/ZsomborRajki/iPlayView/pull/43
+
+Northline 0.4.9, 2026-12-29. Changes by palmsnipe.
+Reject damaged OpenMAX outputs before presentation and playback notification.
+Independent implementation and tests inspired by supergua's Lysview work.
+https://github.com/supergua/lysviewv2.0/commit/1aad2ffa3282a4be150144acdd7c63a38bdcd48d

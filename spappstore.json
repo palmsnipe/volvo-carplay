@@ -7,18 +7,28 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.8",
-      "versionCode": 12,
-      "summary": "Experimental fullscreen wired CarPlay for Sensus IHU 3.2. Requires factory CarPlay. Cancels obsolete decoder work. Bench testing only. See Park Assist warning.",
+      "version": "0.4.9",
+      "versionCode": 13,
+      "summary": "Experimental fullscreen wired CarPlay for Sensus IHU 3.2. Requires factory CarPlay. Skips frames marked corrupt. Bench testing only. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.8.zip",
-      "size": 426463,
-      "sha256": "2f394840d18b2229748e537bf95db80318c06c59018b362cc7cfd03d62dc2267",
+      "url": "packages/0x000000F2-0.4.9.zip",
+      "size": 426568,
+      "sha256": "37a081f279db7433f29be75dc32e817d3c7f011871f8968826c2157f9bf7a9df",
       "ihu": [
         "3.2"
       ],
       "icon": "images/0x000000F2.png",
       "versions": [
+        {
+          "version": "0.4.8",
+          "versionCode": 12,
+          "url": "packages/0x000000F2-0.4.8.zip",
+          "size": 426463,
+          "sha256": "2f394840d18b2229748e537bf95db80318c06c59018b362cc7cfd03d62dc2267",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.7",
           "versionCode": 11,
