@@ -122,3 +122,9 @@ Northline 0.4.12, 2026-12-29. Changes by palmsnipe.
 Bounded log history inspired by alew3's CarPlay Core work. Independent
 implementation for Northline logs and benchmark reports, with ARM tests.
 https://github.com/alew3/Sensus-CarPlay-Core/pull/22
+
+Northline 0.4.13, 2026-12-29. Changes by palmsnipe.
+Wired connection timeout reset and ARM tests inspired by alew3's
+phone replacement scenario in CarPlay Core PR #8.
+https://github.com/nis057489/Sensus-CarPlay-Core/pull/8
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/1d4c4c5c0a2750b736f24a9ad06d7c6824650395

@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.10 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.13 on 2026-12-29. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -942,7 +942,7 @@ static DWORD worker(void *unused)
 {
   u32 looked = 0, listed = 0, changed = 0, since = 0, tries = 0, decoded = 0, decoded_at = 0, given = 0, reported = 0;
   int ready = 0, recovering = 0, retried = 0;
-  u32 before_draw = 0;
+  u32 before_draw = 0, connecting = 0;
   int joining = 0, refresh = 0;
   (void)unused;
   touch_stack(8);
@@ -987,6 +987,7 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
+        connecting = 0;
         cancel_camera();
         __atomic_store_n(&view_menu, SAID_UNKNOWN, __ATOMIC_RELEASE);
         stock_stream = 0;
@@ -1015,13 +1016,18 @@ static DWORD worker(void *unused)
     }
     if (phase < WAITING) {
       recovering = retried = 0;
-      if (!go) { if (phase) turn_to(IDLE); if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
+      /* The five-second fallback belongs to one visible connection
+       * attempt. A phone can be exchanged while the page is hidden. */
+      if (!go || carplay_link != LINK_PHONE) {
+        connecting = 0;
+        if (phase) turn_to(IDLE);
+        if (carplay_live > 0) carplay_live = LIVE_NO;
+        continue;
+      }
       /* An iPhone that is still connecting (3) is not asked yet: its connection then takes the screen anew, and DiPO.exe has the menu switch to its
        * own CarPlay page, which ends this app (seen once in a car). The same after it has connected (4), three of eight times in cars, until its first
        * word has come: see await_word. That it was asked a second after connecting has always been well in cars, so it is not asked before that either.
        * After 5 seconds it is asked all the same. */
-      static u32 connecting;
-      if (carplay_link != LINK_PHONE) { if (phase) turn_to(IDLE); connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
       static u32 checking;
       int touch = __atomic_load_n(&touch_state, __ATOMIC_ACQUIRE);
       if (touch == TOUCH_IDLE) {
@@ -1033,6 +1039,7 @@ static DWORD worker(void *unused)
         wanted = 0;
         if (touch == TOUCH_FAILED) __atomic_store_n(&touch_state, TOUCH_IDLE, __ATOMIC_RELEASE);
         if (phase) turn_to(IDLE);
+        connecting = 0;
         carplay_live = LIVE_NO_TOUCH;
         continue;
       }

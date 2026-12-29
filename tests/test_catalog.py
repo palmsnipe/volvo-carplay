@@ -34,7 +34,12 @@ class Catalog(unittest.TestCase):
         self.assertEqual((ROOT / app["icon"]).read_bytes(), (ROOT / "icon.png").read_bytes())
         last = None
         paths = set()
-        for release in [app, *app.get("versions", [])]:
+        previous = app["versions"]
+        archived = json.loads((ROOT / "archive.json").read_bytes())
+        self.assertEqual(len(previous), 12)
+        self.assertEqual(archived[-1]["version"], "0.4.0")
+        for release in [app, *previous, *archived]:
+            self.assertEqual(release["ihu"], ["3.2"])
             code = release["versionCode"]
             if last is not None:
                 self.assertLess(code, last)

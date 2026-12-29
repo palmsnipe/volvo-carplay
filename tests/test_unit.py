@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime"]
+STORIES.extend(("swapwait", "swapwait_new", "swaplate", "swapcancel"))
 STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerarapid", "camerareject",
                 "cameraoverlay", "cameraauto", "cameranoframe", "camerahome", "cameraunplug", "camerastop",
                 "cameraclosed", "cameracall", "camerapopup", "cameraoff", "cameranative", "cameraread",
@@ -2152,6 +2153,38 @@ def tile():
 def smalltile():
     connected(first_size=False); live((10, 56 + 188, 748, 480)); place(3); drawn.pop("at", None); advance(1000)
     check("a picture of the car's own size is there as a whole", drawn.get("at") == place_of(8, 320, 748, 480) and drawn["part"] == (1, 1), drawn)
+
+
+def swapwait():
+    # Two unfinished handshakes with a long gap while the player is hidden.
+    def pending():
+        Car.connect()
+        soon_done.clear()
+        Car.hum()
+        Car.put(Car.SESSION, 3)
+
+    connected(first_size=False)
+    Car.unplug(); advance(1400)
+    press(2, 1); pending(); advance(750)
+    check("first handshake pending", not Car.says and props["live"] == 1, Car.says)
+    place(2); advance(500)
+    Car.unplug(); advance(6400)
+    pending(); advance(500)
+    place(4); advance(3800)
+    check("second phone gets its own wait after reopening", not Car.says and props["live"] == 1, Car.says)
+    if STORY == "swapcancel":
+        Car.unplug(); advance(2300)
+        check("unplug during the second wait cancels it", not Car.says and props["live"] == 0, Car.says)
+    elif STORY == "swaplate":
+        advance(2400)
+        check("a stalled second handshake still has a bounded wait", Car.says[:1] == [3], Car.says)
+    else:
+        Car.put(Car.SESSION, 4); Car.first_word()
+        check("one normal request after the second phone connects",
+              until(lambda: props["live"] == 2, 6000) and Car.says == [3] and not Car.asked_menu, Car.says)
+
+
+swaplate = swapcancel = swapwait
 
 
 def connecting():
