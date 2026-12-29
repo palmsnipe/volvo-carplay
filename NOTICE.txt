@@ -96,3 +96,8 @@ Match fullscreen presses against recent touch samples near the same
 screen position. Discard ambiguous finger history at clock rollover.
 Thanks to ZsomborRajki for the stale touch reproduction in iPlayView.
 https://github.com/ZsomborRajki/iPlayView/issues/14
+
+Northline 0.4.8, 2026-12-29. Changes by palmsnipe.
+Cancel obsolete hardware decoder input waits and retries on stop and resize.
+Thanks to ZsomborRajki for the iPlayView cancellation report and proposal.
+https://github.com/ZsomborRajki/iPlayView/pull/43

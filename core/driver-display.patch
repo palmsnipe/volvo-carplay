@@ -251,7 +251,69 @@
 +  for (int i = 0; taking && i < 500; i++) Sleep(1);    /* a copy, or in the map's the wait before it: both end by themselves */
    for (int i = 0; i < MOST; i++) {
      if (in_all[i]) dec->release(dec, first_port, in_all[i]);
-@@ -631,2 +633,24 @@
+@@ -357,18 +359,24 @@
+ }
+
+-static omx_buffer *free_input(void)
++/* Northline 0.4.8. Only the decoder thread shuts down OMX. A stop or
++ * replacement can arrive while this thread waits for an input buffer. */
++static omx_buffer *free_input(int session)
+ {
+   for (u32 t = GetTickCount(); GetTickCount() - t < 1000; ) {
+     omx_buffer *b = 0;
+-    lock_in(&lk); if (in_got != in_put) b = in_free[in_got++ % MOST]; lock_out(&lk);
++    lock_in(&lk);
++    int active = wanted && session == asked;
++    if (active && in_got != in_put) b = in_free[in_got++ % MOST];
++    lock_out(&lk);
++    if (!active) return 0;
+     if (b) return b;
+     WaitForSingleObject(room, 50);
+   }
+-  LOGE("[video] the decoder has not taken a picture for a second");
++  if (wanted && session == asked) LOGE("[video] the decoder has not taken a picture for a second");
+   return 0;
+ }
+
+ /* one picture, or the stream's settings and the picture after them: in pieces if it is larger than a buffer */
+-static int give(const u8 *a, u32 an, const u8 *b, u32 bn, u32 ts)
++static int give(const u8 *a, u32 an, const u8 *b, u32 bn, u32 ts, int session)
+ {
+ #ifdef SECOND
+@@ -378,5 +386,5 @@
+   u64 us = (u64)ts * 1000u;
+   while (at < all) {
+-    omx_buffer *q = free_input();
++    omx_buffer *q = free_input(session);
+     if (!q) return 0;
+     u32 n = 0;
+@@ -391,8 +399,13 @@
+     q->time_lo = (u32)us; q->time_hi = (u32)(us >> 32);
+     q->flags = at == all ? FLAG_END_OF_FRAME : 0;
+-    int e;
+-    for (int i = 0; (e = dec->empty(dec, q)) == TRY_LATER && i < 100; i++) Sleep(5);
++    int e = TRY_LATER;
++    for (int i = 0; wanted && session == asked; i++) {
++      e = dec->empty(dec, q);
++      if (e != TRY_LATER || i >= 100) break;
++      Sleep(5);
++    }
+     if (e) {
+-      LOGE("[video] the decoder does not take %u bytes: %x", n, e);
++      /* Only an accepted submission transfers ownership to OMX. */
++      if (wanted && session == asked) LOGE("[video] the decoder does not take %u bytes: %x", n, e);
+       lock_in(&lk); in_free[in_put++ % MOST] = q; lock_out(&lk);
+       return 0;
+@@ -451,5 +464,7 @@
+       } else if (open > 0) {
+         if (fed < 3 || slot[i].n > 200000) { char h[80]; LOGD("[video] picture %u, %u bytes, time %u: %s", fed, slot[i].n, slot[i].ts, hex_text(h, sizeof h, slot[i].p, slot[i].n, 16)); }
+-        if (give(config, config_n, slot[i].p, slot[i].n, slot[i].ts)) { config_n = 0; bad = 0; } else bad++;
++        int accepted = give(config, config_n, slot[i].p, slot[i].n, slot[i].ts, seen);
++        if (!wanted || seen != asked) break;
++        if (accepted) { config_n = 0; bad = 0; } else bad++;
+         if (bad > 3 || broken > 20) {
+           LOGE("[video] the decoder is started anew");
+@@ -631,2 +646,24 @@
 +/* Northline 0.4.3. Check each OMX output before either copying it or
 + * handing it directly to EGL. An output can be nonempty yet contain only
 + * the brightness plane. Do not signal playback or camera recovery for it.
@@ -276,13 +338,13 @@
 +
  static DWORD taker(void *unused)
  {
-@@ -636,4 +660,5 @@
+@@ -636,4 +673,5 @@
    (void)unused;
    touch_stack(8);
 +  u32 partial = 0;
    for (;;) {
      WaitForSingleObject(filled_event, 250);
-@@ -641,11 +666,21 @@
+@@ -641,11 +679,21 @@
        omx_buffer *b = 0;
        int run;
 -      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; lock_out(&lk);
@@ -307,3 +369,15 @@
 +        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x", b->filled, b->flags); }
          broken = 0;                                    /* it copes */
          u32 a = GetTickCount() - came_at(b);
+@@ -714,4 +762,5 @@
+   slot_out = slot_in; slots_full = 0; video_failed = 0; wanted = 1; asked++;
+   lock_out(&lk);
++  SetEvent(room);
+   SetEvent(work);
+ }
+@@ -721,4 +770,5 @@
+   if (!work) return;
+   lock_in(&lk); wanted = 0; asked++; lock_out(&lk);
++  SetEvent(room);
+   SetEvent(work);
+ }

@@ -33,6 +33,8 @@ STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlast
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
+STORIES.extend(("cancelwait", "cancelbusy", "cancelsize", "cancelqueue", "cancelcable",
+                "recoverbusy", "parkburst", "parkburst_new"))
 STORIES.extend(("presslate", "presslate_new", "pressnear", "pressolder", "pressbefore",
                 "presswrap", "pressreuse", "presshide", "pressrapid", "presslost", "presscamera"))
 STORIES.extend(("touchslow", "touchhide", "touchmissing", "touchmissing_new", "touchdll", "touchobject", "touchcancel"))
@@ -250,6 +252,7 @@ uc.mem_map(Share.AT, Share.SIZE)
 
 
 class Decoder:
+    reject_until, rejected = 0, []
     luma_only = False
     comp, cb, state, ports, buffers, inputs, free_out, given, made, freed, delay, deaf, ready = 0, 0, 1, {}, {0: [], 1: []}, [], [], [], 0, 0, 0, False, 0
     use, open_ = "", 0
@@ -484,6 +487,10 @@ def on_call(_uc, at, _size, _):
     elif n == "omx.fill":
         assert arg(1) not in dec.free_out; dec.free_out.append(arg(1))
         if u32(arg(1) + 8) in Share.seen[-2:]: Share.failed.append(u32(arg(1) + 8))
+    elif n == "omx.empty" and now < dec.reject_until:
+        assert dec.state == 3 and arg(1) in dec.buffers[0]
+        dec.rejected.append((now, dec.comp))
+        r = 0x80001011
     elif n == "omx.empty": b = arg(1); assert dec.state == 3; dec.inputs.append((bytes(uc.mem_read(u32(b + 8), u32(b + 0x10))), b)); assert u32(b + 0x40) == 0x10
     # Qt
     elif n == "?fromWCharArray@QString@@SA?AV1@PBGH@Z": t = wstr(arg(1), arg(2)); a = alloc(2 * len(t) + 2); wput(a, t); w32(arg(0), a); r = arg(0)
@@ -1244,6 +1251,60 @@ def mapcamera():
     check("both pictures resume without a second request", now_is("dim", "live", "pictureHeight") == (5, 2, 856) and len(full_requests) == 1, props)
     press(4, 0); advance(800)
     check("turning off DIM restores the cluster and keeps CarPlay", props["live"] == 2 and bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, props)
+
+
+# Northline 0.4.8. Delay the input port while the old stream is retired.
+def cancelwait():
+    connected(); live(); advance(450)
+    dec = Decoder
+    old = dec.comp
+    change_size = STORY in ("cancelsize", "cancelqueue")
+    if STORY in ("cancelwait", "cancelqueue"):
+        dec.ready = now + 1500
+        check("all input buffers held", until(lambda: len(dec.inputs) == len(dec.buffers[0]), 300))
+        advance(54)
+    else:
+        dec.reject_until = now + (115 if STORY == "recoverbusy" else 430)
+        check("old stream is retrying", until(lambda: len(dec.rejected) >= 3, 150))
+        if STORY == "recoverbusy":
+            frame = dec.made
+            advance(500)
+            check("the same session recovers normally", dec.made > frame + 10 and dec.comp == old
+                  and not dec.freed and props["live"] == 2 and tap())
+            return
+    if change_size:
+        Car.size = (748, 480); Car.whole = True
+    elif STORY == "cancelcable":
+        Car.unplug()
+    else:
+        press(2, 0)
+    start_at = now
+    check("the retiring decoder closes within 150 simulated ms", until(lambda: dec.freed == 1, 150), dec.freed)
+    dec.ready = dec.reject_until = 0
+    advance(650)
+    stale = [t for t, handle in dec.rejected if handle == old and t - start_at > 85]
+    check("no further retries on the retired decoder", not stale, len(stale))
+    if change_size:
+        check("the replacement decoder shows the new size", dec.comp != old and props["live"] == 2
+              and props["pictureHeight"] == 480 and drawn["at"] == place_of(10, 244, 748, 480), props)
+    else:
+        check("the stopped decoder stays closed", not dec.use and dec.freed == 1 and props["live"] == 0, props)
+
+
+cancelbusy = cancelsize = cancelqueue = cancelcable = recoverbusy = cancelwait
+
+
+def parkburst():
+    # Synthetic menu codes only. No sensor, powertrain or actual vehicle model.
+    camera_live()
+    for sequence in range(5):
+        Car.menu(5); advance(250)
+        check("a popup holds priority", props["live"] == 1 and not full_requests, props)
+        Car.menu(6); advance(300)
+    Car.menu(0); advance(700)
+    check("no screen requests under successive overlays", Car.says == [3] and not full_requests, Car.says)
+    Car.menu(5); advance(300); Car.menu(6); advance(4500)
+    check("one return after the last overlay", props["live"] == 2 and Car.says == [3, 3] and not full_requests, (props, Car.says))
 
 
 def parking():
