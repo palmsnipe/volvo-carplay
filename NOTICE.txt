@@ -72,3 +72,9 @@ Added independent OpenMAX output checks for the center display and the
 optional hardware map decoder, with ARM playback regression tests.
 Thanks to supergua for highlighting incomplete NV12 frames in Lysview.
 https://github.com/supergua/lysviewv2.0/commit/6b32c8944e4f1d88f59d5986225e3b182a8afee6
+
+Northline 0.4.4, 2026-12-29. Changes by palmsnipe.
+Added a Qt timer fallback and recovery for short log writes, delayed
+flushes and run number rollover. Independent implementation and ARM
+regressions informed by Aegon1113's Lysview Pure 0.2.15 findings.
+https://github.com/Aegon1113/Lysview-Pure/commit/f2a913dfde66757fb0437cec47c1c308bc224625

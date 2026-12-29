@@ -32,6 +32,7 @@ STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlast
                 "ownend", "ownrace", "guard_return", "guard_interrupted", "ownpreview", "owninterrupt", "owncall",
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
+STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -199,6 +200,7 @@ def call(fn, *args):
 # ---- the stand-ins ----
 work = dict.fromkeys(("wakes", "calls", "gl", "written", "uploaded", "looks", "log", "code", "redraws"), 0)      # what the program did, for speed()
 files, events, next_handle, locks, last_error, held, soon_done = {}, {}, 100, {}, 0, [], []
+attempts, log_io = [], {}
 props, links, timers, drawn, updates, tiles = {}, {}, {}, {}, 0, []
 came, out_at, late, rows = 0, None, [], []                                   # signals on their way to the window's thread; when a picture was decoded; how long each took to be drawn
 layout = (0, 0, 0, 0, 0, 0, 0)
@@ -344,7 +346,19 @@ def on_call(_uc, at, _size, _):
             r = handle(open(p, "rb" if not w else "r+b" if how == 3 or how == 4 and os.path.exists(p) else "w+b"))
         except OSError: r, last_error = 0xFFFFFFFF, 2
     elif n == "ReadFile": d = files[arg(0)].read(arg(2)); uc.mem_write(arg(1), d); w32(arg(3), len(d)); r = 1
-    elif n == "WriteFile": files[arg(0)].write(bytes(uc.mem_read(arg(1), arg(2)))); w32(arg(3), arg(2)); r = 1
+    elif n == "WriteFile":
+        f, data = files[arg(0)], bytes(uc.mem_read(arg(1), arg(2)))
+        r = 1
+        if STORY in ("logshort", "logfull") and os.path.basename(f.name) == "view-0001.log" and "Run" not in f.name:
+            if STORY == "logfull" and now < 14000:
+                data, r = b"", 0
+            elif STORY == "logshort" and not log_io:
+                log_io["first"] = data
+                data = data[:13]
+            elif STORY == "logshort" and "stalled" not in log_io:
+                log_io["stalled"] = True
+                data = b""
+        f.write(data); w32(arg(3), len(data))
     elif n == "SetFilePointer": files[arg(0)].seek(s32(arg(1)), arg(3)); r = files[arg(0)].tell()
     elif n == "GetFileSize":
         f = files[arg(0)]
@@ -353,6 +367,12 @@ def on_call(_uc, at, _size, _):
     elif n == "FlushFileBuffers":
         f = files[arg(0)]; f.flush()
         r = int(not (STORY == "usbretry" and "Run001" in f.name and now < 18000))
+        if STORY == "logshort" and os.path.basename(f.name) == "view-0001.log":
+            if "at" not in log_io:
+                log_io["at"] = f.tell()
+                r = 0
+            elif "retry" not in log_io:
+                log_io["retry"] = f.tell()
     elif n in ("CloseHandle", "CloseToolhelp32Snapshot", "FindClose"):
         f = files.pop(arg(0), None); r = 1
         if hasattr(f, "close"): f.close()
@@ -460,7 +480,16 @@ def on_call(_uc, at, _size, _):
     elif n.startswith("?setProperty"): props[cstr(arg(1))] = i32(arg(2)); r = 1
     elif n.startswith("?rootObject"): r = 0x7000F000
     elif n.startswith("?connect@"): links[cstr(arg(2))[1:]] = (arg(3), cstr(arg(4))[1:], arg(5)); w32(arg(0), 1); r = arg(0)
-    elif n.startswith("?startTimer"): timers[len(timers) + 1] = [arg(1), now + arg(1), arg(0)]; r = len(timers)
+    elif n.startswith("?startTimer"):
+        interval = arg(1)
+        attempts.append(interval)
+        reject = ((STORY == "timerfirst" and interval == 10 and attempts.count(10) == 1)
+                  or (STORY == "timerwatch" and interval < 250)
+                  or (STORY == "timerlater" and not log_io.get("allow")))
+        r = 0
+        if not reject:
+            r = len(timers) + 1
+            timers[r] = [interval, now + interval, arg(0)]
     elif n.startswith("?killTimer"): timers[arg(1)][1] = NEVER
     elif n.startswith("?timerId"): r = u32(arg(0))
     elif n.startswith("?update@"): updates += 1; work["redraws"] += 1
@@ -1939,6 +1968,74 @@ def mapreport():
 
 
 maphidden = mapreport
+
+
+# Northline 0.4.4. Regression cases run against the packaged ARM executable.
+def timerfirst():
+    connected()
+    check("the regular timer recovers after one rejection", attempts.count(10) >= 2 and props.get("car") == 2, attempts)
+    live()
+    check("only one active fast timer", sum(t[0] == 10 and t[1] != NEVER for t in timers.values()) == 1)
+
+
+def timerwatch():
+    connected()
+    advance(7500)
+    check("connection stays visible past the layout watch", props.get("car") == 2, props)
+    press(2, 1)
+    check("the slow timer still presents video", until(lambda: props.get("live") == 2 and "at" in drawn, 5500))
+    check("no timer retry loop", len(attempts) < 20, len(attempts))
+
+
+def timerlater():
+    start()
+    check("no Qt timers were available at launch", not timers)
+    log_io["allow"] = True
+    place(4); advance(1100); Car.connect(); advance(1500)
+    check("layout grant restores connection updates", props.get("car") == 2, props)
+    live()
+
+
+def logshort():
+    start(); advance(2000)
+    first = log_io["first"]
+    data = the_log().encode("latin-1")
+    check("partial write and stalled retry injected", len(first) > 13 and log_io.get("stalled"))
+    check("first batch preserved exactly once", data.startswith(first) and data.count(first) == 1, data[:90])
+    check("flush retried before writing anything else", log_io.get("at", -1) == log_io.get("retry"), log_io.get("retry"))
+
+
+def logfull():
+    os.makedirs(real("\\UH10\\Northline-logs")); start(); advance(8000)
+    check("failed internal writes do not report a successful copy", props.get("usbState") == -1, props)
+    advance(11000)
+    copied = open(real("\\UH10\\Northline-logs\\Run001\\view-0001.log"), "rb").read()
+    check("disk recovery retains startup and allows export", props.get("usbState") == 2 and b"[log] run 1," in copied, props)
+
+
+def rollover(previous, current):
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest)
+    for i in previous:
+        for fmt in ("view-%04d.log", "stats-%04d.csv", "brief-%04d.txt"):
+            put(HOME + "data\\out\\" + fmt % i, b"saved")
+    start(); advance(10500)
+    folder = os.path.join(dest, "Run001")
+    check("current run advances across 9999", "[log] run %d," % current in the_log())
+    names = {"view-%04d.log" % current}
+    for i in previous[-3:]:
+        for fmt in ("view-%04d.log", "stats-%04d.csv", "brief-%04d.txt"):
+            names.add(fmt % i)
+    check("USB includes exactly three retained runs and this one", set(os.listdir(folder)) == names, os.listdir(folder))
+    check("previous data survives unchanged", all(open(os.path.join(folder, name), "rb").read() == b"saved"
+          for name in names if name != "view-%04d.log" % current and os.path.exists(os.path.join(folder, name))))
+    check("oldest session retired locally", not os.path.exists(real(HOME + "data\\out\\view-%04d.log" % previous[0])))
+
+
+def logwrap(): rollover([9996, 9997, 9998, 9999], 1)
+
+
+def lognext(): rollover([9997, 9998, 9999, 1], 2)
 
 
 # Northline 0.4.3. A partial decoder output must never count as a fresh picture.

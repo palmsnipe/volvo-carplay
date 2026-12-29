@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline on 2026-12-28. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.4.4 on 2026-12-29. See NOTICE.txt and README.md.
 /* log.c - the log. A line goes into memory and a thread takes it to the disk five times a second, so writing one costs no time
  * where it is written. Every run has a file of its own in data\out, and only the last ones are kept. Nothing private belongs into a line.
  * From SensusMirror. */
@@ -8,6 +8,7 @@
 #define ROOM (512 * 1024u)
 #define FILE_MOST (6u * 1024 * 1024)                   /* then only what matters, and nothing after twice that */
 #define RUNS 3
+#define LAST_RUN 9999
 const core_app *core;
 static wchar_t g_out[300];
 static lock lk;
@@ -40,26 +41,46 @@ void log_line(int level, const char *f, ...)
   lock_out(&lk);
 }
 
+/* One writer. Keep the batch in the ring until the whole write is durable.
+ * A short write resumes at its suffix. A flush retry writes no bytes.
+ * On failure yield to the normal wake interval, including on a full disk. */
+static int stalled;
 static void to_disk(void)
 {
-  static char piece[16384];
+  static char piece[16384 + 80];
+  static u32 payload, size, sent;
+  if (out == INVALID_HANDLE_VALUE) return;
   for (;;) {
-    u32 n, l;
+    if (!size) {
+      lock_in(&lk);
+      payload = put_at - got_at;
+      if (payload > 16384) payload = 16384;
+      if (lost) {
+        size = (u32)fmt(piece, 80, "ERROR [log] %u lines lost here: too many at once\r\n", lost);
+        lost = 0;
+      }
+      for (u32 i = 0; i < payload; ++i) piece[size + i] = mem[(got_at + i) % ROOM];
+      while (payload && piece[size + payload - 1] != '\n') --payload;
+      lock_out(&lk);
+      size += payload;
+      if (!size) return;
+    }
+    if (sent < size) {
+      DWORD put = 0;
+      if (!WriteFile(out, piece + sent, size - sent, &put, 0) || put > size - sent) break;
+      sent += put;
+      if (sent != size) break;
+    }
+    if (!FlushFileBuffers(out)) break;
     lock_in(&lk);
-    n = put_at - got_at;
-    if (n > sizeof piece) n = sizeof piece;
-    for (u32 i = 0; i < n; i++) piece[i] = mem[(got_at + i) % ROOM];
-    while (n && piece[n - 1] != '\n') n--;
-    got_at += n;
-    l = lost; lost = 0;
-    lock_out(&lk);
-    DWORD put;
-    if (l) { char t[80]; int k = fmt(t, sizeof t, "ERROR [log] %u lines lost here: too many at once\r\n", l); WriteFile(out, t, (DWORD)k, &put, 0); }
-    if (!n) return;
-    if (out != INVALID_HANDLE_VALUE) { WriteFile(out, piece, n, &put, 0); FlushFileBuffers(out); }
-    written += n;
+    written += payload;
+    got_at += payload;
     on_disk = got_at;
+    lock_out(&lk);
+    sent = size = 0;
+    __atomic_store_n(&stalled, 0, __ATOMIC_RELEASE);
   }
+  __atomic_store_n(&stalled, 1, __ATOMIC_RELEASE);
 }
 
 /* a crash: written straight to the file, as there may be no later. The addresses are counted from ihu_main, whose place is in the log. */
@@ -210,10 +231,13 @@ static DWORD stick_thread(void *unused)
     usb_status(1);
     int ok = 1;
     for (; previous > 0; --previous) {
-      if (run > previous && !copy_run(folder, run - previous)) { ok = 0; break; }
+      int index = run - previous;
+      if (!copy_run(folder, index > 0 ? index : index + LAST_RUN)) { ok = 0; break; }
     }
     if (!copy_run(folder, run)) ok = 0;
-    usb_status(!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ? -1 : bench_pending() ? 1 : 2);
+    if (!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&stalled, __ATOMIC_ACQUIRE)) usb_status(-1);
+    else usb_status(bench_pending() ? 1 : 2);
   }
 }
 
@@ -235,7 +259,7 @@ static int number_of(const wchar_t *name)
 static void log_start(void)
 {
   WIN32_FIND_DATAW r;
-  int last = 0;
+  int last = 0, low = 0;
   lock_init(&lk);
   mem = ihu_alloc(ROOM);
   wsprintfW(g_out, L"%sout", core->data);
@@ -246,18 +270,28 @@ static void log_start(void)
     if (h == INVALID_HANDLE_VALUE) break;
     do {
       int n = number_of(r.cFileName);
-      if (n > last) last = n;
-      if (pass && n >= 0 && n <= last - RUNS && !(r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {      /* old logs */
+      if (n <= 0 || (r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+      if (!pass) {
+        if (n > last) last = n;
+        if (n <= RUNS && n > low) low = n;
+        continue;
+      }
+      int age = last - n;
+      if (age < 0) age += LAST_RUN;
+      if (age >= RUNS) {
         wsprintfW(file, L"%s\\%s", g_out, r.cFileName);
         DeleteFileW(file);
       }
     } while (FindNextFileW(h, &r));
     FindClose(h);
+    // The high end coexists with 0001..0003 only during rollover.
+    if (!pass && last == LAST_RUN && low) last = low;
   }
-  run = last = last % 9999 + 1;
+  run = last = last % LAST_RUN + 1;
   wsprintfW(file, L"%s\\view-%04d.log", g_out, last);
   out = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-  started = mem != 0;
+  started = mem != 0 && out != INVALID_HANDLE_VALUE;
+  if (!started) __atomic_store_n(&write_error, 1, __ATOMIC_RELEASE);
   HANDLE unit = LoadLibraryW(L"coredll.dll");
   void *(*fast)(void *, const void *, size_t) = unit ? GetProcAddressW(unit, L"memcpy") : 0;
   void *(*handler)(DWORD, void *) = unit ? GetProcAddressW(unit, L"AddVectoredExceptionHandler") : 0;
@@ -280,7 +314,8 @@ void log_sync(void)
 {
   u32 to = put_at, t = GetTickCount();
   if (wake) SetEvent(wake);
-  while ((bench_pending() || (int)(on_disk - to) < 0) && GetTickCount() - t < 1000) Sleep(2);
+  while ((bench_pending() || ((int)(on_disk - to) < 0 && !__atomic_load_n(&stalled, __ATOMIC_ACQUIRE))) &&
+         GetTickCount() - t < 1000) Sleep(2);
 }
 
 /* ---- small things that need the log ---- */

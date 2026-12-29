@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.2 on 2026-12-28. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.4 on 2026-12-29. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -216,11 +216,13 @@ public:
   void start()
   {
     loaded = true;
-    beat = startTimer(10, Qt::CoarseTimer);
+    startBeat();
+    if (!beat) LOG("[view] fast timer unavailable, using the layout timer");
     if (!sysui) {                                      /* no way to ask the unit: just show it */
       last.x = 10; last.y = 56; last.width = 748; last.height = 856; last.layoutState = 4;
       place(last);
       render(true);
+      if (!beat) watch();
       return;
     }
     applyLayout();
@@ -286,7 +288,18 @@ protected:
   /* right after a change the unit may not have settled the place yet: ask again for six seconds */
   void timerEvent(QTimerEvent *e) override
   {
-    if (e->timerId() == beat) { onBeat(); return; }
+    if (beat && e->timerId() == beat) { onBeat(); return; }
+    if (!timer || e->timerId() != timer) return;
+    // Retry once on the first watch tick, then only on layout changes.
+    // While Qt refuses fast timers the watch can still drive status and video.
+    if (loaded && !beat) {
+      if (ticks == 24) startBeat();
+      if (!beat) onBeat();
+    }
+    if (!ticks) {
+      if (beat) { killTimer(timer); timer = 0; }
+      return;
+    }
     applyLayout();
     /* shown for two seconds and nothing drawn: the window is hidden and shown again, which brought the first frame of SPAppstore's early versions */
     if (allowed && !frameCount() && ++blank % 8 == 0) {
@@ -296,7 +309,7 @@ protected:
       view->window()->requestActivate();
       if (blank < 40) ticks = 24;
     }
-    if (--ticks <= 0 && timer) { killTimer(timer); timer = 0; LOG("[view] settled: state %u, %u frames drawn", last.layoutState, frameCount()); }
+    if (--ticks <= 0 && timer && beat) { killTimer(timer); timer = 0; LOG("[view] settled: state %u, %u frames drawn", last.layoutState, frameCount()); }
   }
 
 private:
@@ -320,10 +333,10 @@ private:
       LOG("[view] first frame drawn");
       if (plain) DeleteFileW(plain_mark);
     }
-    if (!shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
+    if (beat && !shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
-    if (beats++ % 20) return;
+    if (beat && beats++ % 20) return;
     resumeAfterCamera();
     bench_tick(allowed && shown && last.layoutState == 4);
     if (published[7] != bench_state()) updateBadge();
@@ -346,10 +359,22 @@ private:
     publish(2, "dim", dim_state); publish(3, "dimRate", dim_rate); publish(4, "dimChip", dim_chip); publish(5, "route", carplay_route);
   }
 
+  void startBeat()
+  {
+    beat = startTimer(10, Qt::CoarseTimer);
+    if (beat <= 0) beat = 0;
+  }
+
   void watch()
   {
     ticks = 24;
-    if (!timer) timer = startTimer(250, Qt::CoarseTimer);
+    if (!timer) {
+      timer = startTimer(250, Qt::CoarseTimer);
+      if (timer <= 0) {
+        timer = 0;
+        if (loaded && !beat) startBeat();
+      }
+    }
   }
 
   void render(bool on)
