@@ -111,3 +111,9 @@ Northline 0.4.10, 2026-12-29. Changes by palmsnipe.
 Temporary factory layout after closing the app and disconnecting a wired phone.
 Adapted from alew3's CarPlay Core factory page follow-up, with new ARM tests.
 https://github.com/alew3/Sensus-CarPlay-Core/commit/7caa1f6fe98151042afc68d2f854ca22b526309f
+
+Northline 0.4.11, 2026-12-29. Changes by palmsnipe.
+Texture allocation checks and EGL draw recovery inspired by ZsomborRajki's
+iPlayView. Independent implementation and ARM tests.
+https://github.com/ZsomborRajki/iPlayView/pull/47
+https://github.com/ZsomborRajki/iPlayView/commit/f24ce92546519d7f94e80e35378dc4dee881c860

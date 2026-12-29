@@ -33,6 +33,7 @@ STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlast
                 "ownback_new", "ownlasttile_new", "ownquick", "ownquickgap", "ownquicklate", "owncancel"))
 STORIES.extend(("awayunplug", "awayclose", "awayunplug_new", "awayclose_new",
                 "awaybrief", "awaytile", "awayboot", "awaycover", "awayreopen", "awayguard", "awaycancel"))
+STORIES.extend(("glluma", "glchroma", "glrepeat", "gldirect", "gldirect_new", "glshared", "glstale", "glcamera"))
 STORIES.extend(("flagstart", "flagdirect", "flagmap", "flagcamera", "flagcall"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext"))
@@ -218,6 +219,17 @@ layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
 owned = []                                                                   # names that other programs have
 MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d+\\Northline-logs\\Run\d{3}(?:\\(?:view-\d+\.log|stats-\d+\.csv|brief-\d+\.txt))?$", re.I)
+
+
+class GLError:
+    # An unsuccessful allocation leaves that plane without usable storage.
+    error = reject = failures = 0
+    planes = set()
+    bound = {}
+    unit = 0
+    draws_without_pair = 0
+    alignment = 8
+    changes = 0
 
 
 class Share:
@@ -542,6 +554,11 @@ def on_call(_uc, at, _size, _):
     elif n == "glCheckFramebufferStatus": r = 0x8CD5
     elif n == "glReadPixels": assert Share.frame; uc.mem_write(u32(uc.reg_read(UC_ARM_REG_SP) + 8), Share.read(arg(2), arg(3)))
     elif n in ("glGetShaderiv", "glGetProgramiv"): w32(arg(2), 1)
+    elif n == "glPixelStorei" and arg(0) == 0x0CF5 and STORY.startswith("gl"):
+        GLError.alignment = arg(1)
+        GLError.changes += 1
+    elif n == "glGetIntegerv" and arg(0) == 0x0CF5 and STORY.startswith("gl"):
+        w32(arg(1), GLError.alignment)
     elif n == "glGetIntegerv": w32(arg(1), *((0, 0, 768, 1024) if arg(0) == 0x0BA2 else (4,) if arg(0) == 0x0CF5 else (7,)))
     elif n in ("glGetString", "eglQueryString"):       # a long list, as real ones are
         t = b" ".join(b"GL_TEST_extension_%d" % i for i in range(60)) + (b" GL_OES_EGL_image" if STORY in ("eglfirst", "benchmark") else b"") + b"\0"; r = alloc(len(t)); uc.mem_write(r, t)
@@ -550,8 +567,21 @@ def on_call(_uc, at, _size, _):
     elif n == "glGetVertexAttribiv": w32(arg(2), 0)
     elif n in ("glCreateShader", "glCreateProgram"): r = 5
     elif n == "glGenTextures": drawn["textures"] = drawn.get("textures", 10) + 1; assert arg(0) == 1; w32(arg(1), drawn["textures"])
-    elif n == "glBindTexture": drawn["bound"] = arg(1)
+    elif n == "glActiveTexture": GLError.unit = arg(0)
+    elif n == "glBindTexture":
+        drawn["bound"] = GLError.bound[GLError.unit] = arg(1)
     elif n == "glFinish": drawn["finished"] = drawn.get("finished", 0) + 1
+    elif n == "glGetError":
+        r, GLError.error = GLError.error, 0
+    elif n == "glTexImage2D" and arg(6) in (0x1909, 0x190A) and STORY.startswith("gl"):
+        assert GLError.alignment == 4, "wrong NV12 row alignment"
+        GLError.planes.discard(drawn["bound"])
+        if GLError.reject == arg(6):
+            GLError.error = 0x502
+            GLError.failures += 1
+            if STORY != "glrepeat": GLError.reject = 0
+        else:
+            GLError.planes.add(drawn["bound"])
     elif n == "glTexImage2D": drawn[arg(6)] = (arg(3), arg(4), bytes(uc.mem_read(arg(8), 8)) if arg(8) else b"")
     elif n == "glTexSubImage2D":
         if STORY == "share": now += 4                    # as it is in a car
@@ -565,6 +595,11 @@ def on_call(_uc, at, _size, _):
     elif n == "glDrawArrays" and Share.frame: Share.last = drawn["bound"]
     elif n == "glDrawArrays":
         a = Share.textures.get(drawn["bound"])
+        if STORY in ("glluma", "glchroma", "glrepeat") and any(GLError.bound.get(unit) not in GLError.planes for unit in (0x84C0, 0x84C1)):
+            GLError.draws_without_pair += 1
+        if a and GLError.reject == -1:
+            GLError.error, GLError.reject = 0x502, 0
+            GLError.failures += 1
         if a:
             if a not in Share.seen[-1:]: Share.seen.append(a); rows.append(bytes(uc.mem_read(a + 768 * 3, 748)))
         drawn["shared"] = bool(a); drawn["at"] = drawn["last"]; drawn["n"] = drawn.get("n", 0) + 1; drawn["when"] = now; out_at is not None and late.append(now - out_at); out_at = None
@@ -2428,6 +2463,60 @@ def lognext(): rollover([9997, 9998, 9999, 1], 2)
 
 
 # Northline 0.4.3. A partial decoder output must never count as a fresh picture.
+# Reject one upload or one draw without failing the decoder.
+def glluma():
+    connected()
+    GLError.reject = 0x1909 if STORY == "glluma" else 0x190A
+    press(2, 1)
+    check("renderer tried to allocate", until(lambda: GLError.failures > 0, 3500))
+    if STORY == "glrepeat":
+        advance(700)
+        check("persistent failure has bounded retries", 2 <= GLError.failures <= 6, GLError.failures)
+        check("no draw during persistent failure", "at" not in drawn)
+        GLError.reject = 0
+    check("both planes recovered", until(lambda: len(GLError.planes) >= 2 and drawn.get("n", 0) >= 10, 1200))
+    check("Qt alignment restored", GLError.alignment == 8)
+    check("one diagnostic for the failure sequence", the_log().count("texture pair rejected") == 1)
+    check("no draw without both planes", not GLError.draws_without_pair, GLError.draws_without_pair)
+    check("rendering resumed in place", drawn.get("at") == place_of(10, 56, 748, 856) and Car.says == [3])
+
+
+glchroma = glrepeat = glluma
+
+
+def gldirect():
+    put(HOME + "data\\share-good"); connected(); live()
+    direct = STORY != "glshared"
+    check("EGL path running", until(lambda: drawn.get("shared") and (Share.seen[-1] < Share.AT) == direct, 5000))
+    if STORY == "glstale":
+        changes = GLError.changes
+        GLError.error = 0x502
+        advance(400)
+        check("direct draws leave Qt alignment untouched", GLError.alignment == 8 and GLError.changes == changes)
+        check("an earlier Qt error cannot disable direct drawing",
+              drawn["shared"] and Share.seen[-1] < Share.AT and not GLError.error)
+        return
+    GLError.reject = -1
+    check("rejected one draw", until(lambda: GLError.failures == 1, 500))
+    check("resumed through copied frames", until(lambda: not drawn.get("shared"), 800))
+    n = drawn["n"]; advance(1200)
+    check("stays on copied frames without a phone restart", not drawn["shared"] and drawn["n"] >= n + 40 and Car.says == [3])
+    check("no premature buffer reuse", not Share.failed, Share.failed[:4])
+    check("fallback restores Qt alignment", GLError.alignment == 8)
+    check("one fallback recorded", the_log().count("EGL draw failed") == 1)
+    if STORY == "glcamera":
+        Car.menu(0); advance(1400)
+        check("the camera gets priority after fallback", not Car.stream and not full_requests)
+        Car.menu(6); advance(4500)
+        check("copied playback resumes after the camera", props["live"] == 2 and not drawn["shared"] and not Share.failed)
+
+    end_it()
+    check("EGL resources released", not Share.pieces and not Share.images and not Share.failed)
+
+
+glcamera = glshared = glstale = gldirect
+
+
 def flagstart():
     connected(); Decoder.damaged = True; press(2, 1)
     check("full buffers were recycled", until(lambda: Decoder.made >= 12, 3000))

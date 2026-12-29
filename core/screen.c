@@ -1,4 +1,4 @@
-// Northline 0.3.0 · palmsnipe 2026-12-28. Adapted from CarPlay Core.
+// Northline 0.4.11 · palmsnipe 2026-12-29. Adapted from CarPlay Core.
 // First-connection EGL preference and presentation checks inspired by Shrimpwoo CP16/17.
 #include "benchmark.h"
 /* screen.c - the iPhone's picture, two OpenGL ES 2 textures (brightness, and colour in pairs), drawn over Qt's own drawing.
@@ -486,6 +486,8 @@ static void draw(void)
   static const unsigned switches[] = { BLEND, DEPTH, SCISSOR, CULL, STENCIL };
   static u32 told, slow;
   static int last_w, last_h;
+  static unsigned allocation_failures;
+  static u32 last_failure;
   int fresh = 0, w = pw, h = ph, rows = prows, cw = 0, ch = 0, which = -1, view[4], prog, buffer, unit, bound, bound1, attrib, align;
   unsigned char on[5];
   const u8 *uv = 0;
@@ -505,7 +507,9 @@ static void draw(void)
   glGetIntegerv(PROGRAM, &prog);
   glGetIntegerv(ARRAY_BINDING, &buffer);
   glGetIntegerv(ACTIVE, &unit);
-  glGetIntegerv(ALIGNMENT, &align);
+  /* EGL images are already populated. Only client-memory uploads
+   * need to save, set and restore Qt's GL_UNPACK_ALIGNMENT. */
+  if (which < 0) glGetIntegerv(ALIGNMENT, &align);
   glActiveTexture(TEXTURE0 + 1);
   glGetIntegerv(TEX_BINDING, &bound1);
   glActiveTexture(TEXTURE0);
@@ -518,8 +522,10 @@ static void draw(void)
   if (state > 0) {
     int holed = hr > 0;
     const drawer *d = which >= 0 ? &sharer[holed] : &program[holed];
+    /* Qt shares the context. Separate its prior errors from this draw. */
+    if (which >= 0) old_errors();
     glUseProgram(d->id);
-    glPixelStorei(ALIGNMENT, 4);
+    if (which < 0) glPixelStorei(ALIGNMENT, 4);
     if (which >= 0) {
       const float size[2] = { (float)cw, (float)ch }, of[2] = { (float)(which >= SHARES ? direct_rows : SHARE_ROWS), (float)((which >= SHARES ? direct_rows : SHARE_ROWS) * 3 / 2) };
       glUniform2fv(d->size, 1, size);
@@ -529,6 +535,10 @@ static void draw(void)
     } else {
       if (fresh && way_now != ONE) in_set = (in_set + 1) % SETS;
       int s = in_set, news = luma && (cw != set[s].w || ch != set[s].h);
+      if (news) {
+        if (allocation_failures >= 2 && t - last_failure < 250) goto skipped;
+        old_errors();
+      } else if (!set[s].w || !set[s].h) goto skipped;
       glActiveTexture(TEXTURE0 + 1);
       glBindTexture(TEXTURE_2D, set[s].c);
       if (news) glTexImage2D(TEXTURE_2D, 0, LUMINANCE_ALPHA, cw / 2, ch / 2, 0, LUMINANCE_ALPHA, UNSIGNED_BYTE, uv);
@@ -537,7 +547,21 @@ static void draw(void)
       glBindTexture(TEXTURE_2D, set[s].y);
       if (news) glTexImage2D(TEXTURE_2D, 0, LUMINANCE, cw, ch, 0, LUMINANCE, UNSIGNED_BYTE, luma);
       else if (fresh) glTexSubImage2D(TEXTURE_2D, 0, 0, 0, cw, ch, LUMINANCE, UNSIGNED_BYTE, luma);
-      if (news) { set[s].w = cw; set[s].h = ch; LOG("[screen] textures of %dx%d, OpenGL error %u", cw, ch, glGetError()); }
+      if (news) {
+        /* Record the dimensions only after both NV12 planes succeeded.
+         * A partial resize also makes the old dimensions unusable. */
+        unsigned error = old_errors();
+        if (error) {
+          set[s].w = set[s].h = 0;
+          if (!allocation_failures) LOG("[screen] texture pair rejected at %dx%d, GL %x", cw, ch, error);
+          if (allocation_failures < 2) allocation_failures++;
+          last_failure = t;
+          goto skipped;
+        }
+        allocation_failures = 0;
+        set[s].w = cw; set[s].h = ch;
+        LOG("[screen] textures of %dx%d", cw, ch);
+      }
     }
     given = GetTickCount();
     const float part[2] = { 1.0f, rows > 0 && rows < ch ? (float)rows / (float)ch : 1.0f };
@@ -549,6 +573,20 @@ static void draw(void)
     glViewport(px, view[3] - py - h, w, h);            /* OpenGL counts from the bottom */
     whole_viewport();
     if ((way_now == DIRECT || (fresh && way_now == WAITED)) && gl_finish) { waited = GetTickCount(); gl_finish(); waited = GetTickCount() - waited; took[way_now].finish += waited; }
+    if (which >= 0) {
+      unsigned error = old_errors();
+      if (error) {
+        /* Finish the shared draw before retiring image bindings. Direct
+         * drawing already waited above. Switch only for this app run. */
+        LOG("[screen] EGL draw failed, GL %x, switching to texture uploads", error);
+        if (way_now == SHARED && gl_finish) gl_finish();
+        if (direct_n) direct_drop(1);
+        want_share = 0; want_own = 1;
+        change_over(0);
+        hold = 0;
+        goto skipped;
+      }
+    }
     if (fresh) { screen_drawn++; video_drawn(); }
     if (first) LOG("[screen] first picture drawn at %d,%d %dx%d, window %dx%d, OpenGL error %u", px, py, w, h, view[2], view[3], glGetError());
     int exact = w == cw && h == (rows > 0 && rows < ch ? rows : ch);      /* dot for dot */
@@ -567,9 +605,14 @@ static void draw(void)
     else if (fresh && way_now == SHARED && stage == SETTLED) direct_try();
   }
 
+  goto restore;
+skipped:
+  fresh = 0;
+  swap_due = 0;
+restore:
   if (!attrib) glDisableVertexAttribArray(0);
   for (int i = 0; i < 5; i++) if (on[i]) glEnable(switches[i]);
-  glPixelStorei(ALIGNMENT, align);
+  if (which < 0) glPixelStorei(ALIGNMENT, align);
   glActiveTexture(TEXTURE0 + 1);
   glBindTexture(TEXTURE_2D, (unsigned)bound1);
   glActiveTexture(TEXTURE0);
