@@ -4,7 +4,7 @@
 
 ## Media priority test
 
-0.4.20 requests media priority 0. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1. Switching branches alone leaves the installed version unchanged.
+0.4.20 requests media priority 0. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
 
 ## Wired CarPlay for Sensus IHU 3.2
 

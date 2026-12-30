@@ -1,6 +1,6 @@
 ## 0.4.20
 
-- Bench testing only. Use the media branch to compare Sensus track notifications with 0.4.19.
+- Bench testing only. Compare Sensus track notifications with 0.4.19.
 - Audio priority changes from 1 to 0. FM may stop when Northline opens.
 - Return to 0.4.19 from Versions. The Park Assist and camera reports remain unresolved.
 

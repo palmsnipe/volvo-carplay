@@ -15,7 +15,7 @@ The goal is simple. Plug in your iPhone and tap **Northline**. CarPlay fills the
 
 ## Compare media priority on a bench
 
-The media branch tests whether Sensus shows its own song title over fullscreen Maps when the steering wheel skips a track. It adds no notification of its own. Both versions use factory wired CarPlay and the same package ID. Installing either replaces the other.
+Version 0.4.20 tests whether Sensus shows its own song title over fullscreen Maps when the steering wheel skips a track. It adds no notification of its own. Both versions use factory wired CarPlay and the same package ID. Installing either replaces the other.
 
 | Version | AudioOutputPriority | Role |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ The media branch tests whether Sensus shows its own song title over fullscreen M
 
 Use the same phone, music app, Maps view, driver map setting and connection order. Compare 0.4.19, then 0.4.20, then 0.4.19 again. Record whether the song changes, a title appears over Maps and FM continues playing when Northline opens. Logs can confirm the startup priority and some system overlays. They cannot identify a song banner.
 
-For rollback in Homebrew, open **Northline → Versions** on the media branch and select **0.4.19**. Then return the repository to **main**. Changing branches alone leaves the installed app in place.
+For rollback in Homebrew, open **Northline → Versions** and select **0.4.19**. This restores audio priority 1.
 
 ## Install through Homebrew
 
@@ -32,12 +32,12 @@ Use an isolated test bench while the Park Assist report remains unresolved.
 
 **Before updating**, save any logs you need. [Homebrew PR #41](https://github.com/aaayd/SPAppstore/pull/41) reports that the fallback installer can lose app data if it fails to move the data folder back. The author reproduced this in an emulator. Our normal downgrade and upgrade test did not simulate that failure.
 
-If this repository is already in Homebrew, select its branch button in **Repositories** and choose **media**. For a new entry, use the address below.
+If you already use the default repository, refresh **Repositories**. If you previously selected the temporary media branch, return to **main**. Both published copies of 0.4.20 have the same checksum.
 
 With [Sensus Homebrew](https://github.com/aaayd/SPAppstore) already installed and online, open **Repositories → Add repository** and enter this address.
 
 ```text
-palmsnipe/volvo-carplay@media
+palmsnipe/volvo-carplay
 ```
 
 1. Park first, disconnect the iPhone and leave automatic startup disabled. Confirm **IHU 3.2** and working factory wired CarPlay. Do not override an incompatibility warning or install alongside Lysview or another fullscreen player.
