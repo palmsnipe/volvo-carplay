@@ -12,6 +12,8 @@ Northline uses the factory CarPlay connection. It requires working wired CarPlay
 
 For diagnostics, disconnect the phone or adapter before inserting the log stick. Wait for Logs copied to USB and for activity to stop. Remove the stick before reconnecting.
 
+If the main screen fails to load, a separate page points you to Homebrew. Press Home, open Homebrew and reinstall Northline or choose an earlier version. This requires a working Homebrew installation.
+
 ## Before updating
 
 Save any logs you need. A fallback installation can lose app data if Homebrew cannot restore its data folder. Switching versions requires a working Homebrew installation.

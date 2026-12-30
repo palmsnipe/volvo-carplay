@@ -159,3 +159,8 @@ Northline 0.4.18, 2026-12-30. Changes by palmsnipe.
 Long edge drag filtering and decoder queue reuse for IHU 3.2, informed by
 dkholode's tests and fixes for mazzarin's Mjolnir on IHU 3.0.
 https://github.com/mazzarin/sensus-apps/pull/1
+
+Northline 0.4.19, 2026-12-30. Changes by palmsnipe.
+Independent recovery page and regression tests inspired by mazzarin's
+Stormbreaker 0.1.15 in sensus-apps.
+https://github.com/mazzarin/sensus-apps/commit/4d424b5faa1b759de19e38ea9463a62563e94aed

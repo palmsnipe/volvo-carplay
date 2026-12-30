@@ -6,6 +6,7 @@
 Needs PySide6. A PC has Qt 6, the unit Qt 5.1. tests/test_unit.py runs the program itself."""
 import os
 import sys
+import tempfile
 import traceback
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -38,6 +39,54 @@ if sys.platform == "darwin":
     from PySide6.QtGui import QFont
     app.setFont(QFont("Helvetica"))
 qInstallMessageHandler(lambda kind, where, text: warnings.append(text))
+# A broken local import should not prevent the recovery page from loading
+# on the same view. Only copy that page to the temporary installation.
+def recovery():
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        broken_page = folder / "main.qml"
+        broken_page.write_text("import QtQuick 2.0\nItem { Key {} }")
+        fallback = folder / "Recovery.qml"
+        fallback.write_bytes((Path(PKG) / "qml" / fallback.name).read_bytes())
+        test = QQuickView()
+        test.setResizeMode(QQuickView.SizeRootObjectToView)
+        test.resize(768, 1024)
+        test.setSource(QUrl.fromLocalFile(str(broken_page)))
+        check("reproduce missing Key component", test.rootObject() is None and
+              any("Key" in e.description() for e in test.errors()))
+        warnings.clear()  # expected diagnostic from the intentionally broken page
+        test.setSource(QUrl.fromLocalFile(str(fallback)))
+        test.show()
+        page = test.rootObject()
+        check("recovery loads independently", page is not None, test.errors())
+        if page is None:
+            return
+        panel = page.findChild(QQuickItem, "recoveryPanel")
+        title = page.findChild(QQuickItem, "recoveryTitle")
+        steps = page.findChild(QQuickItem, "recoverySteps")
+        check("Homebrew recovery instructions", "Homebrew" in steps.property("text"))
+        for state, x, y, h, free in [(3, 8, 320, 576, 499), (4, 10, 56, 856, 56), (2, 0, 0, 0, 0)]:
+            for name, value in zip(("layoutState", "safeX", "safeY", "safeWidth", "safeHeight", "freeY"),
+                                   (state, x, y, 748, h, free)):
+                page.setProperty(name, value)
+            QTest.qWait(50)
+            if state == 2:
+                check("collapsed recovery is hidden", not panel.isVisible())
+                continue
+            check("recovery stays inside layout %d" % state, panel.isVisible() and
+                  (panel.x(), panel.y(), panel.width(), panel.height()) == (x, free, 748, y + h - free))
+            column = title.parentItem()
+            check("recovery instructions fit layout %d" % state,
+                  column.y() >= 0 and column.y() + column.height() <= panel.height() and
+                  all(t.property("paintedWidth") <= t.width() for t in (title, steps)))
+            if SHOTS:
+                os.makedirs(SHOTS, exist_ok=True)
+                test.grabWindow().save(os.path.join(SHOTS, "recovery-%d.png" % state))
+        test.hide()
+
+
+recovery()
 view = QQuickView()
 view.setResizeMode(QQuickView.SizeRootObjectToView)
 view.resize(768, 1024)

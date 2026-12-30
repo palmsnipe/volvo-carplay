@@ -1,3 +1,9 @@
+## 0.4.19
+
+- If the main screen fails to load, a separate page explains how to reinstall Northline or choose an older version in Homebrew.
+- If both pages fail, Northline keeps its window hidden. Neither path asks for fullscreen.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.18
 
 - Keep a long swipe from the Sensus top bar from scrolling CarPlay.

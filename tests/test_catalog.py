@@ -13,7 +13,7 @@ FILES = {
     "tile_icon.png", "licenses/GPL-2.0.txt", "licenses/NOTICE.txt",
     "licenses/carplay-core.txt", "licenses/ffmpeg-COPYING.LGPLv2.1",
     "licenses/ffmpeg-CREDITS", "licenses/openihu.txt", "qml/Key.qml",
-    "qml/Theme.js", "qml/main.qml", "qml/phone.png",
+    "qml/Theme.js", "qml/main.qml", "qml/phone.png", "qml/Recovery.qml",
 }
 
 

@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline on 2026-12-28. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.4.19 on 2026-12-30. See NOTICE.txt.
 /* main.cpp - the program of the example, and of every app that has no sources of its own. QtArbiter starts it when the tile is opened.
  *
  * It registers with the unit under the ID on its command line (args.h), shows qml\main.qml with the unit's own Qt 5.1, answers
@@ -56,7 +56,15 @@ extern "C" int ihu_main(void)
 
   ViewShell *shell = shell_start(view);
   view->setSource(QUrl::fromLocalFile(qs(path)));
-  shell_qml_loaded(shell);
+  // These are local files. If Qt rejects the page or one of its dependencies,
+  // try one self-contained explanation before entering the event loop.
+  bool recovery = !view->rootObject();
+  if (recovery) {
+    LOG("[view] main.qml failed, trying Recovery.qml");
+    wsprintfW(path, L"%s\\Recovery.qml", qdir);
+    view->setSource(QUrl::fromLocalFile(qs(path)));
+  }
+  shell_qml_loaded(shell, recovery);
   LOG("[view] entering the event loop");
   int rc = QGuiApplication::exec();
   bench_exit();

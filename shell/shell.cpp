@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.14 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.19 on 2026-12-30. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -231,8 +231,11 @@ public:
   }
 
   /* the QML is there: show the window if the unit already gave the app its place */
-  void start()
+  void start(bool recovery)
   {
+    recoveryPage = recovery;
+    // A widget signal during setSource could have cached bounds without a root.
+    if (sysui) last = SystemUI_LayoutInfo();
     loaded = true;
     startBeat();
     if (!beat) LOG("[view] fast timer unavailable, using the layout timer");
@@ -294,6 +297,7 @@ public:
 
   void show()
   {
+    if (!loaded || recoveryPage) return;                // leave video and touch with the factory player
     bool full = last.layoutState == 4;
     bool there = carplay_place(full ? PLACE_FULL : open() ? PLACE_TILE : PLACE_NONE, last.x, last.y, last.width, last.height);
     shown = there ? carplay_w * 4096 + carplay_h : 0;
@@ -391,6 +395,7 @@ private:
       LOG("[view] first frame drawn");
       if (plain) DeleteFileW(plain_mark);
     }
+    if (recoveryPage) return;
     if (beat && !shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
@@ -455,6 +460,7 @@ private:
   QIVIBuiltInSystemUI *sysui;
   int timer, ticks;
   bool changing, allowed, loaded;
+  bool recoveryPage = false;
   bool firstReported = false;
   unsigned frames, blank;
   int beat;                                            /* the timer of onBeat */
@@ -535,13 +541,18 @@ ViewShell *shell_start(QQuickView *view)
   return shell;
 }
 
-void shell_qml_loaded(ViewShell *shell)
+void shell_qml_loaded(ViewShell *shell, bool recovery)
 {
   QObject *root = reinterpret_cast<QObject *>(shell->view->rootObject());
-  if (root) {
+  if (!root) {
+    LOG("[view] Recovery.qml failed, keeping the window hidden");
+    return;
+  }
+  if (recovery) {
+    LOG("[view] Recovery.qml loaded");
+  } else {
     link_signal(root, "2fullScreenAsked()", shell, "1onFull()", "fullScreenAsked");
     link_signal(root, "2command(int,int)", shell, "1onCommand()", "command");
   }
-  else LOG("[view] the QML did not load");
-  shell->start();
+  shell->start(recovery);
 }

@@ -39,6 +39,7 @@ STORIES.extend(("awayunplug", "awayclose", "awayunplug_new", "awayclose_new",
 STORIES.extend(("glluma", "glchroma", "glrepeat", "gldirect", "gldirect_new", "glshared", "glstale", "glcamera"))
 STORIES.extend(("flagstart", "flagdirect", "flagmap", "flagcamera", "flagcall"))
 STORIES.extend(("partialstart", "partialdirect", "partialmap", "partialcamera", "visiblebytes"))
+STORIES.extend(("pageok", "pagefault", "pagefault_new", "pagemissing"))
 STORIES.extend(("timerfirst", "timerwatch", "timerlater", "logshort", "logfull", "logwrap", "lognext", "loghistory", "logbudget", "loglarge", "logorder"))
 STORIES.extend(("cancelwait", "cancelbusy", "cancelsize", "cancelqueue", "cancelcable",
                 "recoverbusy", "parkburst", "parkburst_new"))
@@ -532,13 +533,17 @@ def on_call(_uc, at, _size, _):
     elif n == "?fromWCharArray@QString@@SA?AV1@PBGH@Z": t = wstr(arg(1), arg(2)); a = alloc(2 * len(t) + 2); wput(a, t); w32(arg(0), a); r = arg(0)
     elif n.startswith("?utf16@"): r = u32(arg(0))
     elif n.startswith("?fromLocalFile"): w32(arg(0), u32(arg(1))); r = arg(0)
-    elif n.startswith("?setSource"): props["source"] = wstr(u32(arg(1)))
+    elif n.startswith("?setSource"):
+        props["source"] = wstr(u32(arg(1)))
+        props.setdefault("loads", []).append(props["source"].split("\\")[-1])
     elif n == "??0QVariant@@QAA@H@Z": w32(arg(0), arg(1)); r = arg(0)
     elif n == "??0QVariant@@QAA@ABVQString@@@Z": w32(arg(0), u32(arg(1))); r = arg(0)
     # the unit's network framework
     elif n.startswith("?GetInstance@QVICIF"): r = 0x7000F100
     elif n.startswith("?setProperty"): props[cstr(arg(1))] = i32(arg(2)); r = 1
-    elif n.startswith("?rootObject"): r = 0x7000F000
+    elif n.startswith("?rootObject"):
+        reject = STORY == "pagemissing" or (STORY == "pagefault" and props.get("loads") != ["main.qml", "Recovery.qml"])
+        r = 0 if reject else 0x7000F000
     elif n.startswith("?connect@"): links[cstr(arg(2))[1:]] = (arg(3), cstr(arg(4))[1:], arg(5)); w32(arg(0), 1); r = arg(0)
     elif n.startswith("?startTimer"):
         interval = arg(1)
@@ -2647,6 +2652,35 @@ def redrawstill():
     advance(250); n, decoded = drawn["n"], Decoder.made; advance(2100)
     check("the stream is paused without disconnecting", Car.stream and Decoder.made == decoded)
     check("a quiet stream does not trigger a retry", drawn["n"] == n and "[view] stalled" not in the_log())
+
+
+# Northline 0.4.19. Exercise both startup pages on the packaged ARM executable.
+def pageok():
+    start()
+    check("normal startup only loads the main page", props["loads"] == ["main.qml"], props)
+    check("normal page accepts input", "command(int,int)" in links and "fullScreenAsked()" in links)
+
+
+def pagefault():
+    start(before=Car.connect)
+    for state in (4, 2, 3):
+        place(state)
+        advance(400)
+        if STORY == "pagefault":
+            check("recovery follows layout %d" % state,
+                  now_is("layoutState", "safeWidth", "safeHeight") == (state, layout[2], layout[3]), props)
+    advance(7500)
+    check("try the independent page exactly once", props["loads"] == ["main.qml", "Recovery.qml"], props)
+    check("no interactive page signals", not {"fullScreenAsked()", "command(int,int)"}.intersection(links))
+    check("no fullscreen or video request", not full_requests and not Car.says and not Car.asked_menu and not drawn.get("n"))
+    if STORY == "pagemissing":
+        check("no blank window if both pages fail", "window shown" not in the_log() and "Recovery.qml failed" in the_log())
+    else:
+        check("recovery page is shown", "window shown" in the_log() and "Recovery.qml loaded" in the_log())
+
+
+def pagemissing():
+    pagefault()
 
 
 # Northline 0.4.4. Regression cases run against the packaged ARM executable.

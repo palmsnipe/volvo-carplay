@@ -4,7 +4,7 @@ Northline brings together the latest improvements and bug fixes from [community 
 
 The goal is simple. Plug in your iPhone and tap **Northline**. CarPlay fills the available **748 × 856** center view, with no extra dashboard. The Home tile previews the lower part of the picture at full width, so the top is cropped. Tap it to return to fullscreen. The app requires factory wired CarPlay and targets **IHU 3.2 only**.
 
-**Experimental 0.4.18 · Homebrew repository · Not yet validated in a vehicle**
+**Experimental 0.4.19 · Homebrew repository · Not yet validated in a vehicle**
 
 > [!CAUTION]
 > **Park Assist warning, updated 30 December 2026.** We recommend postponing in-car testing of all versions. A [2019 XC40 owner using Lysview 0.1.0](https://github.com/Lystic317/lysviewv2.0/issues/10) reported a head-unit reboot and later loss of engine and dashboard operation following repeated Park Assist alerts. The cause, head-unit revision and relevance to Northline are unknown. Do not attempt to reproduce this in a vehicle. Keep automatic startup disabled.
@@ -26,12 +26,18 @@ palmsnipe/volvo-carplay
 ```
 
 1. Park first, disconnect the iPhone and leave automatic startup disabled. Confirm **IHU 3.2** and working factory wired CarPlay. Do not override an incompatibility warning or install alongside Lysview or another fullscreen player.
-2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.18** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
+2. Check that **Northline for Volvo Sensus** loads. Refresh the repository if necessary. In the app list, select **Northline 0.4.19** from this source. Choose **Install** for a first installation or **Update** for a verified earlier Northline. Cancel if another app uses the same ID or the source is unexpected.
 3. Wait for Homebrew to finish and follow any restart prompt. Open **Northline** and plug in the iPhone. Check center video and touch before trying the [optional driver map](#optional-driver-display).
 
-The [catalog](spappstore.json) is public and deliberately omitted from Discover during vehicle testing. No USB stick, build tools or separate download are needed. This is package `0x000000F2`, version code `22`, part `86486272AV`. Homebrew lists the 12 most recent previous releases under **Versions**. Earlier ZIPs stay in [packages](packages/) with their [checksums](archive.json). Reinstalling an older package requires a functioning Homebrew installation. For updates check the source under **Apps → Manage** in Homebrew 1.7 or **Installed** in 1.6, then refresh **Repositories**. [Homebrew tracks the installation source](https://github.com/aaayd/SPAppstore/blob/main/docs/repositories.md). Adding a repository alone does not install an app or switch its source.
+The [catalog](spappstore.json) is public and deliberately omitted from Discover during vehicle testing. No USB stick, build tools or separate download are needed. This is package `0x000000F2`, version code `23`, part `86486272AW`. Homebrew lists the 12 most recent previous releases under **Versions**. Earlier ZIPs stay in [packages](packages/) with their [checksums](archive.json). Reinstalling an older package requires a functioning Homebrew installation. For updates check the source under **Apps → Manage** in Homebrew 1.7 or **Installed** in 1.6, then refresh **Repositories**. [Homebrew tracks the installation source](https://github.com/aaayd/SPAppstore/blob/main/docs/repositories.md). Adding a repository alone does not install an app or switch its source.
 
-## What changed in 0.4.18
+## What changed in 0.4.19
+
+Northline now tries a separate help page if Qt cannot load the main screen. This can happen if an interface file is missing. Press Home and use Homebrew to reinstall Northline or choose an earlier version. The help page does not ask for fullscreen or start video. If neither page loads, Northline logs the failure and keeps its window hidden.
+
+This requires working Qt and Homebrew installations. It cannot recover a failed boot or fix a black video stream on a working page. [Reproduction and credits](UPSTREAM.md#0419--startup-recovery-page)
+
+### Carried forward from 0.4.18
 
 A long swipe from the Sensus top bar could scroll the map after the first part of the gesture dropped out of the touch history. Northline now remembers that the swipe started outside CarPlay. The next swipe inside the picture still works.
 
@@ -187,11 +193,11 @@ For a build alone, install [requirements.txt](requirements.txt) and run `python 
 
 ### What the tests establish
 
-* The Homebrew 1.6.0 and 1.7.0 desktop services each read the catalog, installed all 16 files and both icons on simulated storage, switched from 0.4.18 to 0.4.17 and back, then removed the app. A sample data file survived both changes. Homebrew 1.7.0 also returned the complete app page and version history. This checks packaging. Vehicle registration and startup remain unverified.
-* The 344 Qt page checks exercise the layout, connection prompts, tap routing and optional counters using PySide6.
-* The 248 ARM scenarios run the built executable in Unicorn. They cover long edge drags, queue reuse, overlapping touches, idle touch history, shutdown with a busy receiver, USB interruption and recovery, texture state restoration, silent layout changes, pending widget transitions, phone swaps during connection, texture allocation failures, EGL draw errors, canceled decoder work, repeated system overlays, stale and delayed taps, clock rollover, unavailable touch input, missed picture notifications, timer failures, interrupted log writes, log numbering, history limits, incomplete and corruption-flagged decoder output, factory handoffs, disconnects before and after closing, briefly visible startup tiles, camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
+* The Homebrew 1.6.0 and 1.7.0 desktop services each read the catalog, installed all 17 files and both icons on simulated storage, switched from 0.4.19 to 0.4.18 and back, then removed the app. A sample data file survived both changes. Homebrew 1.7.0 also returned the complete app page and version history. This checks packaging. Vehicle registration and startup remain unverified.
+* The 352 Qt page checks exercise the recovery instructions, layout, connection prompts, tap routing and optional counters using PySide6.
+* The 252 ARM scenarios run the built executable in Unicorn. They cover failed page loads, long edge drags, queue reuse, overlapping touches, idle touch history, shutdown with a busy receiver, USB interruption and recovery, texture state restoration, silent layout changes, pending widget transitions, phone swaps during connection, texture allocation failures, EGL draw errors, canceled decoder work, repeated system overlays, stale and delayed taps, clock rollover, unavailable touch input, missed picture notifications, timer failures, interrupted log writes, log numbering, history limits, incomplete and corruption-flagged decoder output, factory handoffs, disconnects before and after closing, briefly visible startup tiles, camera and Home timing, a camera return with DIM active, reconnects, competing players, recovery guards, USB selection and retry, completed and interrupted benchmarks, driver display fallback and direct or copied rendering. The phone, vehicle, decoder, and graphics calls are simulated.
 * The work counters in [tests/speed.json](tests/speed.json) track this fork with Zig 0.17.1. The full-view sample delivered 120 simulated pictures and drew all 120. These counters do not measure real frame rate, GPU time or touch latency.
-* In a separate Windows CE 7 QEMU lab with an XC40 display profile, the 0.4.18 app installed by the Homebrew desktop service started and transitioned through expanded, fullscreen, collapsed, reopened and hidden states. That lab supplied the IVI interface. The factory session, physical camera, actual USB storage and iPhone were absent. The lab image and vehicle files are excluded.
+* In a separate Windows CE 7 QEMU lab with an XC40 display profile, the 0.4.19 app installed by the Homebrew desktop service started and transitioned through expanded, fullscreen, collapsed, reopened and hidden states. Removing Key.qml from a test copy produced the recovery instructions in both layouts. Removing Recovery.qml as well kept the window hidden. The lab supplied the IVI interface and recorded the Qt properties. It did not verify physical screen output. The factory session, physical camera, actual USB storage and iPhone were absent. The lab image and vehicle files are excluded.
 
 ## Parked benchmark
 
@@ -233,6 +239,7 @@ Reviewed on 29 December 2026. The links identify the source revisions and distin
 ### Other projects reviewed
 
 * [Zephyre195's standalone CarPlay](https://github.com/Zephyre195/lysviewv2.0/tree/8baa44f/carplay), [Lysview Pure](https://github.com/Aegon1113/Lysview-Pure) and [Apex](https://github.com/Enzo-Amorim/apex) informed the interface comparison. [Shrimpwoo's Lysview 2.1](https://github.com/Shrimpwoo/lysviewv2.1) explores cluster geometry. [CarPlay Full 0.1.24](https://github.com/Shrimpwoo/Volvo_Sensus_Carplay_Fullscreen_60fps/tree/b8e22f5) explores touch and display diagnostics.
+* [mazzarin’s Stormbreaker](https://github.com/mazzarin/sensus-apps/commit/4d424b5faa1b759de19e38ea9463a62563e94aed) inspired the independent startup recovery page in 0.4.19.
 * [Aster](https://github.com/KristupasTrr/SensusCarPlay-Source), [SensusCarPlay-CN](https://github.com/LuSuAllen/SensusCarPlay-CN), [Volvo_carplay](https://github.com/georgeradu85/Volvo_carplay), [Danie-dup](https://github.com/Danie-dup/lysviewv2.0/tree/dim-navigation) and [mazzarin](https://github.com/mazzarin/Sensus-CarPlay-Core) cover distinct receiver, packaging and IHU 3.0 work. See [the comparison](UPSTREAM.md).
 
 * [kaamo5's IHU 3.0 work](https://github.com/Lystic317/lysviewv2.0/pull/6) and [zengchao0215's additional player build](https://github.com/Lystic317/lysviewv2.0/pull/2) target other hardware or software versions. Core incorporates the second player check. Northline targets IHU 3.2.
