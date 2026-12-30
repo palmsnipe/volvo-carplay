@@ -1,6 +1,44 @@
 --- a/display.c
 +++ b/display.c
-@@ -391,5 +391,7 @@
+@@ -201,5 +201,22 @@
+ static int ours(u32 at) { return at == aside.at || at == aside.at + aside.room; }
+ static void lead(volatile u32 *reg, u32 first, u32 second) { reg[0] = first; reg[1] = second; }      /* DSA0R, DSA1R: taken over by the chip between two pictures */
+-void display_crashed(void) { if (aside.on) { lead(aside.reg, aside.was[0], aside.was[1]); aside.let_go = 1; } }      /* if the program goes on after all, show_thread() leads it aside again */
++/* During handoff Sensus may have reclaimed either slot. Restore each
++ * reference only while it still points at one of our two pictures.
++ * Ignore the same low bits as planes(). No allocation on crash. */
++static __attribute__((noinline)) void restore_owned(volatile u32 *reg, u32 at, u32 room, const u32 *saved)
++{
++  for (int i = 0; i < 2; ++i) {
++    u32 current = reg[i] & ~15u;
++    if (current == at || current == at + room) reg[i] = saved[i];
++  }
++}
++
++void display_crashed(void)
++{
++  if (aside.on) {
++    restore_owned(aside.reg, aside.at, aside.room, aside.was);
++    aside.let_go = 1;
++  }
++}
+
+ static int in_use(int layer)
+@@ -277,5 +294,5 @@
+     if (!is) continue;
+     LOG("[screen] the last start was ended while the layer was led aside: given back to %x, %x", n[1], n[2]);
+-    lead(reg, n[1], n[2]);
++    restore_owned(reg, at, room, &n[1]);
+     Sleep(40);
+     if ((va = map(at, all))) { memset(va, 0, all); unmap(va); }
+@@ -328,5 +345,5 @@
+     if (va) { memset(va, 0, aside.room); unmap(va); }
+   }
+-  lead(aside.reg, aside.was[0], aside.was[1]);
++  restore_owned(aside.reg, aside.at, aside.room, aside.was);
+   aside.on = 0;
+   Sleep(40);                                           /* the last picture is on show until the chip has taken over the addresses */
+@@ -391,5 +408,7 @@
      int n = planes(p, 0);
      for (int i = 0; i < n; i++) {
 -      if (p[i].middle || !p[i].kind || (p[i].hidden && aside_never)) continue;      /* a hidden one painted over would show the car's own map at every change */
@@ -9,7 +47,7 @@
 +      if (p[i].hidden) { if (aside.on) put_back(); continue; }
        there = 1;
        if (aside.on && (taken_back() || p[i].bytes > aside.room || aside.again > 100)) { LOG("[screen] layer %d is given back: %u bytes, set up again %u times", aside.layer, p[i].bytes, aside.again); aside_never = 1; put_back(); break; }      /* with the next look the other way */
-@@ -443,4 +445,20 @@
+@@ -443,4 +462,20 @@
  }
 
 +/* An app that was ended by force with the map on show leaves the layer led aside: the driver has its last picture until a map comes once more. So
@@ -30,7 +68,7 @@
 +
  void display_show(int what)                            /* 0: off, 1: the iPhone's map */
  {
-@@ -450,4 +468,5 @@
+@@ -450,4 +485,5 @@
    wanted = what;
    display_state = what;
 -  if (!thread_start("driver display", show_thread, (void *)what, 0, 252)) display_state = DISPLAY_NONE;

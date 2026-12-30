@@ -1,6 +1,14 @@
-# Northline 0.4.25 integration notes
+# Northline 0.4.26 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.26 · Driver display handoff
+
+[ZsomborRajki’s iPlayView PR #105](https://github.com/ZsomborRajki/iPlayView/pull/105) describes checking ownership separately for each display buffer. We applied that idea to Northline’s existing optional map. The experimental map player and its provider are outside the scope of this change.
+
+The ARM harness first gave Northline the map, then hid it and simulated Sensus replacing or clearing one or both slots. The old executable wrote both saved addresses during cleanup. It also overwrote a cleared second slot during startup recovery. Six of eight new cases failed on 0.4.25.
+
+The normal, emergency and startup cleanup paths now check each slot against both Northline pictures before restoring it. The tests cover an ordinary return, either slot replaced, both replaced, both already restored, low address flags, and a cleared slot during handoff or startup. They exercise the normal and startup paths. The emergency handler shares the same check but was not triggered on hardware. The check and write are separate operations, so a simultaneous change remains possible. These tests cannot establish whether a vehicle reboot is related.
 
 ## 0.4.25 · Infrared touch interference
 

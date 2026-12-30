@@ -56,6 +56,7 @@ STORIES.extend(("glunits", "glunits_new", "glunitsfail"))
 STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_new", "exitsettings", "exitsettings_new",
                 "exitunreadable", "exitunreadable_new", "exitstock", "exitstock_new"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
+STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -3291,6 +3292,42 @@ def mapchip():
     Dim.alive = False; Car.unplug(); advance(1000)
     check("unplugged: the car has its display back", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before and now_is("dim") == (1,), props)
     Dim.server(); advance(200); Dim.connect(); Car.connect(); check("the next connection has the map again", until(lambda: props["dim"] == 5, 6000), props)
+
+
+def mapretain():
+    """The car hides the map and replaces either buffer before our next display tick."""
+    map_on(30)
+    check("map has both slots", until(lambda: Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), 3500))
+    expected = list(Dim.CAR)
+    base_reg = Dim.DU + 0x220
+    w32(Dim.DU + 0x11024, 0)
+    replaced = {"mapretain": (), "mapretainfirst": (0,), "mapretainsecond": (1,),
+                "mapretainboth": (0, 1), "mapretainfactory": (0, 1), "mapretainflags": (), "mapretainzero": (1,)}[STORY]
+    for slot in replaced:
+        if STORY == "mapretainzero": expected[slot] = 0
+        elif STORY != "mapretainfactory": expected[slot] = 0x80D00000 + slot * 0x140000
+        w32(base_reg + 4 * slot, expected[slot])
+    if STORY == "mapretainflags":
+        for offset in (0, 4): w32(base_reg + offset, u32(base_reg + offset) | 3)
+    Dim.led.clear()
+    advance(600)
+    actual = [u32(base_reg), u32(base_reg + 4)]
+    check("only our slots return to factory buffers", actual == expected, (actual, expected))
+    check("no write to a slot Sensus already reclaimed", not any(a in [0x220 + 4 * i for i in replaced] for _, a, _ in Dim.led), Dim.led[:5])
+    check("handoff releases the map surface without showing it again", not Dim.pieces and not u32(Dim.DU + 0x11024), Dim.pieces)
+
+
+mapretainfirst = mapretainsecond = mapretainboth = mapretainfactory = mapretainflags = mapretainzero = mapretain
+
+
+def maprecoverzero():
+    """The unit cleared the second slot after an interrupted run."""
+    led_aside()
+    w32(Dim.DU + 0x224, 0)
+    start(); place(4); advance(3000)
+    check("the old map was released", Dim.shown() == Dim.CAR[0], hex(Dim.shown()))
+    check("startup leaves the cleared slot alone", not u32(Dim.DU + 0x224) and
+          not any(a == 0x224 for _, a, _ in Dim.led), Dim.led[:5])
 
 
 def mapkeys():

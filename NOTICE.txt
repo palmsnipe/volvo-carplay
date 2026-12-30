@@ -189,3 +189,8 @@ Northline 0.4.25, 2026-12-30. Changes by palmsnipe.
 Independent filtering of infrared bezel release samples and ARM tests
 inspired by sanchoo1's IHU 3.2 report and CarPlay Core touch fix.
 https://github.com/sanchoo1/Sensus-CarPlay-Core/commit/9b92f788f9d4d27540421eec12b7beb844a1bdd3
+
+Northline 0.4.26, 2026-12-30. Changes by palmsnipe.
+Independent checks for display buffers reclaimed by Sensus, inspired by
+ZsomborRajki's driver display handoff review in iPlayView PR #105.
+https://github.com/ZsomborRajki/iPlayView/pull/105
