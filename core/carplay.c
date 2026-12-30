@@ -268,7 +268,8 @@ static int sizes(void)                                 /* does what the page has
   u32 v[6], t[4];
   int wish = new_size, alone = is.session <= 1 || !is.told;      /* no iPhone, or none has been told a size yet, though the first may be connecting */
   if (!is.settings || !peek(is.settings, v, sizeof v)) return 0;
-  int has = size_in(v, 6), next = is.told && peek(is.told + 0x18, t, sizeof t) ? size_in(t, 4) : has;      /* this iPhone, the next one */
+  int has = size_in(v, 6), next = has;
+  if (is.told) next = peek(is.told + 0x18, t, sizeof t) ? size_in(t, 4) : -1;      /* this iPhone, the next one */
   if (has < 0 || next < 0) {
     if (!wish) return 0;
     LOGE("[car] not the size that was expected, left alone: %ux%u, %ux%u mm, %x, %u a second; next %d", v[0], v[1], v[2], v[3], v[4], v[5], next);
@@ -331,14 +332,20 @@ static u32 told_32(u32 client)
   return good ? first : own;
 }
 
-static int look(void)                                  /* 0: DiPO.exe is not there any more */
+static int read_size_records(void)
 {
-  static u32 told[4] = { 99, 99, 99, 99 };
   u32 client;
-  u8 stream = 0;
   if (!peek(build->client, &client, 4)) return 0;
   is.settings = client ? word(client + 0x3C) : 0; is.told = told_32(client);
   if (is.settings) is.settings += 0x60;
+  return 1;
+}
+
+static int look(void)                                  /* 0: DiPO.exe is not there any more */
+{
+  static u32 told[4] = { 99, 99, 99, 99 };
+  u8 stream = 0;
+  if (!read_size_records()) return 0;
   is.screen = word(build->screen); is.input = word(build->input);
   is.session = word(build->session); if (!peek(build->status, &is.status, sizeof is.status)) is.status = SAID_UNKNOWN;
   is.owner = is.screen ? word(is.screen + 0x1C) : 0;
@@ -723,9 +730,14 @@ void carplay_preview_closing(int closing)
 static void factory_size(void)
 {
   new_size = 0;
-  if (carplay_size && look()) {
-    if (is.told) set_told(0);
-    set_settings(0);
+  /* Leave replacements, unreadable records and other layouts alone.
+   * The active picture and the next phone can have different sizes. */
+  u32 previous = is.told, settings = is.settings, t[4], v[6];
+  if (carplay_size && read_size_records()) {
+    if (previous && is.told == previous && peek(previous + 0x18, t, sizeof t) && size_in(t, 4) == 1)
+      set_told(0);
+    if (settings && is.settings == settings && peek(settings, v, sizeof v) && size_in(v, 6) == 1)
+      set_settings(0);
     log_sync();
   }
 }

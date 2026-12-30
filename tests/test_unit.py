@@ -51,6 +51,8 @@ STORIES.extend(("touchslow", "touchhide", "touchmissing", "touchmissing_new", "t
 STORIES.extend(("redraw", "redraw_new", "redrawcamera", "redrawdim", "redrawlate", "redrawhold",
                 "redrawhide", "redrawcall", "redrawstill", "redrawreverse", "redrawchanging", "redrawsilent", "redrawdirect"))
 STORIES.extend(("glunits", "glunits_new", "glunitsfail"))
+STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_new", "exitsettings", "exitsettings_new",
+                "exitunreadable", "exitunreadable_new", "exitstock", "exitstock_new"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
@@ -472,7 +474,10 @@ def on_call(_uc, at, _size, _):
         assert files[arg(0)] == "DiPO.exe"
         if STORY in ("idlelist", "idlechange") and Car.LIST <= a < Car.LIST + 2000:
             Car.reads.append(size)
-        if Car.status_unavailable and a == Car.STATUS:
+        if a == Car.TOLD + 0x18 and getattr(Car, "size_unavailable", False):
+            Car.failed_reads += 1
+            w32(arg(4), 0)
+        elif Car.status_unavailable and a == Car.STATUS:
             Car.status_failures += 1
             w32(arg(4), 0)
         elif Car.lives and Dim.LIB <= a and a + size <= Dim.END: uc.mem_write(arg(2), bytes(uc.mem_read(a, size))); w32(arg(4), size); r = 1
@@ -1764,6 +1769,48 @@ def busy():
     check("nor when it does not even take the call", until(lambda: props["live"] == -2, 8000), props)
     advance(9000); Car.menu(6); advance(3000); check("again nothing comes up", not Car.asked_phone and not Car.asked_menu)
     live()
+
+
+def exit_sizes():
+    connected(); live()
+    settings = Car.CLIENT + 0x160
+    replacement = Car.TOLD + 0x100
+    if STORY == "exitreplaced":
+        Car.put(replacement + 0x18, *Car.OURS[:4])
+        Car.put(Car.CLIENT + 0x2C, replacement)
+        Car.put(Car.CLIENT + 0x260, *Car.OURS)
+        Car.put(Car.CLIENT + 0x3C, Car.CLIENT + 0x200)
+    elif STORY == "exitunknown":
+        Car.put(Car.TOLD + 0x18, 123, 456)
+    elif STORY == "exitsettings":
+        Car.put(settings, 123, 456)
+    elif STORY == "exitunreadable":
+        Car.size_unavailable, Car.failed_reads = True, 0
+    else:
+        Car.put(Car.TOLD + 0x18, *Car.UNIT[:4])
+        Car.put(settings, *Car.UNIT)
+    old_next, old_settings = told(), picture_size()
+    Car.written.clear()
+    end_it()
+    check("shutdown completed", "exit 0" in the_log() and gui not in threads)
+    if STORY == "exitunreadable":
+        check("size read actually failed", Car.failed_reads > 0)
+    if STORY != "exitsettings":
+        check("leave unknown, unreadable or stock phone records untouched",
+              told() == old_next and not any(Car.TOLD <= a < Car.TOLD + 0x28 for a, _ in Car.written), Car.written)
+    else:
+        check("valid phone size restored independently", told() == Car.UNIT[:4])
+    if STORY == "exitreplaced":
+        check("no writes to replacement records",
+              not any(replacement <= a < replacement + 0x28 or a == Car.CLIENT + 0x260 for a, _ in Car.written), Car.written)
+    if STORY in ("exitsettings", "exitstock", "exitreplaced"):
+        check("leave unexpected or stock settings untouched",
+              picture_size() == old_settings and not any(a == settings for a, _ in Car.written), Car.written)
+    else:
+        check("valid settings restored independently", picture_size() == Car.UNIT)
+
+
+exitreplaced = exitunknown = exitsettings = exitunreadable = exitstock = exit_sizes
 
 
 def leave():

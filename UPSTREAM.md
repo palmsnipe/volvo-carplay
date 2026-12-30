@@ -1,6 +1,14 @@
-# Northline 0.4.23 integration notes
+# Northline 0.4.24 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.24 · Display size cleanup
+
+[nis057489’s CarPlay Core change](https://github.com/nis057489/Sensus-CarPlay-Core/commit/1580863db0ba44dc04f86502a4c38075334b3590) prompted an independent review. Northline 0.4.23 already refreshed the display records on exit. Its normal polling routine could reapply scaling during that refresh, and cleanup could overwrite replacement or unexpected dimensions even after polling rejected them.
+
+Northline now reads the two records without running the normal scaling logic during cleanup. It checks the active settings and the size for the next phone independently against the previous record and the expected fullscreen dimensions. A failed read of the next phone’s dimensions during normal polling also no longer borrows the active size. If a requested change cannot be validated, reopening the app may be necessary.
+
+Ten ARM cases cover replacement, unexpected dimensions in either record, an unreadable phone record and settings already restored on both simulated profiles. The checks cannot detect reuse of the same record with identical dimensions or exclude a change after the last check. Hardware behavior remains unverified. No two-finger gesture or IHU 3.0 change was included.
 
 ## 0.4.23 · Touch cleanup on disconnect
 

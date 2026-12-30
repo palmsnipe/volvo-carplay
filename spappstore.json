@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.23",
-      "versionCode": 27,
-      "summary": "Bench testing only. Touch cleanup on disconnect for IHU 3.2. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
+      "version": "0.4.24",
+      "versionCode": 28,
+      "summary": "Bench testing only. Checks display sizes before restoring them on IHU 3.2. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.23.zip",
-      "size": 431122,
-      "sha256": "aad32db8e579ea052df55fdb8fb0e81b590a0e3786b38d062dbb141cbf3366e0",
+      "url": "packages/0x000000F2-0.4.24.zip",
+      "size": 431505,
+      "sha256": "73c0b417ac86ca4280e0354ca0592c4f7deeadbf031c30165fd761d9dcea9988",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.23",
+          "versionCode": 27,
+          "url": "packages/0x000000F2-0.4.23.zip",
+          "size": 431122,
+          "sha256": "aad32db8e579ea052df55fdb8fb0e81b590a0e3786b38d062dbb141cbf3366e0",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.22",
           "versionCode": 26,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.12.zip",
           "size": 427990,
           "sha256": "31cc30b245fc94cbc7fac7c2c95ee7d4660fa198aedd33358fcde8c94740a141",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.11",
-          "versionCode": 15,
-          "url": "packages/0x000000F2-0.4.11.zip",
-          "size": 427715,
-          "sha256": "339799d8c30b25aac6a7be9414b69e1e9346e86ae46bede6dc4f622fbc3b80e8",
           "ihu": [
             "3.2"
           ]

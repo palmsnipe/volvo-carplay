@@ -179,3 +179,8 @@ Northline 0.4.23, 2026-12-30. Changes by palmsnipe.
 Independent touch layout restoration checks and ARM regressions prompted by
 ZsomborRajki's iPlayView investigation of direct iPhone disconnects.
 https://github.com/ZsomborRajki/iPlayView/pull/92
+
+Northline 0.4.24, 2026-12-30. Changes by palmsnipe.
+Display size cleanup guards and ARM tests inspired by nis057489's review
+of display records in CarPlay Core.
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/1580863db0ba44dc04f86502a4c38075334b3590

@@ -1,3 +1,9 @@
+## 0.4.24
+
+- Restore only matching fullscreen dimensions when closing or handing back to factory CarPlay. Leave existing factory sizes alone.
+- Keep audio priority 0. No change to camera handling or optional DIM.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.23
 
 - On disconnect, Northline checks that the touch controls and their layout still match what it changed before restoring the previous layout.
