@@ -4,14 +4,14 @@
 
 ## Media priority test
 
-0.4.20 requests media priority 0. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
+0.4.21 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
 
 ## Wired CarPlay for Sensus IHU 3.2
 
 Northline uses the factory CarPlay connection. It requires working wired CarPlay and a compatible IHU 3.2 software build. Use only one fullscreen player. Leave automatic startup off.
 
 - Connect an iPhone and open Northline for a 748 x 856 view.
-- Home shows the lower part of the same video. Tap the tile to return to fullscreen.
+- Home shows the lower part of the same video. Lift your finger and tap the tile again to return to fullscreen. A touch held during the move to Home no longer reopens the app.
 - The driver map is optional and off by default. It requires compatible navigation hardware. Open the tile with the phone disconnected to see the settings and diagnostics.
 
 For diagnostics, disconnect the phone or adapter before inserting the log stick. Wait for Logs copied to USB and for activity to stop. Remove the stick before reconnecting.

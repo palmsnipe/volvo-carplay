@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.20",
-      "versionCode": 24,
-      "summary": "Bench testing only. Audio priority 0 comparison for IHU 3.2. May interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
+      "version": "0.4.21",
+      "versionCode": 25,
+      "summary": "Bench testing only. Home tile touch fix for IHU 3.2. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.20.zip",
-      "size": 430117,
-      "sha256": "ec9c36fc4a39f1223ee696dccb2e0cceffd5ef2f7300e5523e3d33c39283d01c",
+      "url": "packages/0x000000F2-0.4.21.zip",
+      "size": 430301,
+      "sha256": "79582cc76e43bba27b5fba3f199b94d7ebcfdb3b765f4e34c789fd5d573c929a",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.20",
+          "versionCode": 24,
+          "url": "packages/0x000000F2-0.4.20.zip",
+          "size": 430117,
+          "sha256": "ec9c36fc4a39f1223ee696dccb2e0cceffd5ef2f7300e5523e3d33c39283d01c",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.19",
           "versionCode": 23,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.9.zip",
           "size": 426568,
           "sha256": "37a081f279db7433f29be75dc32e817d3c7f011871f8968826c2157f9bf7a9df",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.8",
-          "versionCode": 12,
-          "url": "packages/0x000000F2-0.4.8.zip",
-          "size": 426463,
-          "sha256": "2f394840d18b2229748e537bf95db80318c06c59018b362cc7cfd03d62dc2267",
           "ihu": [
             "3.2"
           ]

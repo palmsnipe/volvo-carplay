@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.14 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.21 on 2026-12-30. See NOTICE.txt.
 // Northline - the page: how things stand, one button, and the place for the iPhone's picture. From Lysview, with all else taken out.
 //
 // The window covers all 768 x 1024 pixels, see-through; shell/shell.cpp sets the properties below. 748 x 856 of it are the app's in
@@ -234,14 +234,18 @@ Item {
             objectName: "touch"
             anchors.fill: parent
             enabled: plane.showing
+            // Home can move this MouseArea under a finger held on CarPlay.
+            // Only a fresh press in the settled tile can request fullscreen.
+            property bool tilePress: false
             onPressed: {
+                tilePress = plane.layoutState === 3 && !plane.transitioning
                 if (plane.full) {
                     var xScreen = Math.floor(mouse.x + plane.safeX)
                     var yScreen = Math.floor(mouse.y + plane.safeY)
                     plane.command(3, yScreen * 1024 + xScreen)
                 }
             }
-            onClicked: if (!plane.full) plane.toFull()
+            onClicked: if (tilePress && plane.layoutState === 3 && !plane.transitioning) plane.toFull()
         }
     }
 }

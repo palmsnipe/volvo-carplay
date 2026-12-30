@@ -164,3 +164,8 @@ Northline 0.4.19, 2026-12-30. Changes by palmsnipe.
 Independent recovery page and regression tests inspired by mazzarin's
 Stormbreaker 0.1.15 in sensus-apps.
 https://github.com/mazzarin/sensus-apps/commit/4d424b5faa1b759de19e38ea9463a62563e94aed
+
+Northline 0.4.21, 2026-12-30. Changes by palmsnipe.
+The Home tile press check and Qt regression tests follow nis057489's
+observation of a release crossing layouts in Sensus CarPlay Core.
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/b2d1802fdb7608992401f078bba3586280a063d9

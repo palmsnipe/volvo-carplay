@@ -1,3 +1,9 @@
+## 0.4.21
+
+- Lifting a finger after leaving fullscreen no longer counts as a new tap on the Home tile. Tap the tile again to expand.
+- Audio priority stays at 0. Choose 0.4.19 in Versions for priority 1.
+- Bench testing only. The Park Assist and reversing camera reports remain unresolved.
+
 ## 0.4.20
 
 - Bench testing only. Compare Sensus track notifications with 0.4.19.
