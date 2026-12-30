@@ -1,6 +1,6 @@
 # Northline
 
-**Bench testing only. Postpone in-car testing.** A 2019 XC40 owner running Lysview reported a head-unit reboot and later loss of engine and instrument display operation following repeated Park Assist alerts. The cause remains unknown. Northline uses related code.
+**Bench testing only. Postpone in-car testing.** A 2019 XC40 owner running Lysview 0.1.0 reported a head-unit reboot and later loss of engine and instrument display operation following repeated Park Assist alerts. The cause remains unknown. Northline uses related code.
 
 ## Wired CarPlay for Sensus IHU 3.2
 
@@ -9,6 +9,8 @@ Northline uses the factory CarPlay connection. It requires working wired CarPlay
 - Connect an iPhone and open Northline for a 748 x 856 view.
 - Home shows the lower part of the same video. Tap the tile to return to fullscreen.
 - The driver map is optional and off by default. It requires compatible navigation hardware. Open the tile with the phone disconnected to see the settings and diagnostics.
+
+For diagnostics, disconnect the phone or adapter before inserting the log stick. Wait for Logs copied to USB and for activity to stop. Remove the stick before reconnecting.
 
 ## Before updating
 

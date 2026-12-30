@@ -26,7 +26,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
-STORIES.extend(("usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
+STORIES.extend(("exitbusy", "exitbusy_new", "usbphone", "usbphone_new", "usbinterrupt", "usbunknown", "usbstale", "usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
 STORIES.extend(("copying", "copydirect", "longline", "mapreport", "maphidden", "maphandles", "mapkill", "mapleft", "mapend", "ringlater"))
 STORIES.extend(("nextphone", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapstale"))
 STORIES.extend(("ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownlasttile", "ownturn", "ownback",
@@ -393,6 +393,10 @@ def on_call(_uc, at, _size, _):
                 log_io["stalled"] = True
                 data = b""
         f.write(data); w32(arg(3), len(data))
+        if STORY == "usbinterrupt" and f.name.endswith("Run001/view-0001.log") and not log_io:
+            log_io["first"] = len(data)
+            Car.connect()
+            return pause("busy USB write", now + 800, then=lambda: 1)
     elif n == "SetFilePointer": files[arg(0)].seek(s32(arg(1)), arg(3)); r = files[arg(0)].tell()
     elif n == "GetFileSize":
         f = files[arg(0)]
@@ -465,6 +469,9 @@ def on_call(_uc, at, _size, _):
             w32(arg(4), 0)
         elif Car.lives and Dim.LIB <= a and a + size <= Dim.END: uc.mem_write(arg(2), bytes(uc.mem_read(a, size))); w32(arg(4), size); r = 1
         elif Car.lives and Car.LOW <= a and a + size <= Car.HIGH: uc.mem_write(arg(2), bytes(Car.mem[a:a + size])); w32(arg(4), size); r = 1
+        if STORY == "usbstale" and a == Car.SESSION and now >= 7000 and not log_io:
+            log_io["paused"] = True
+            return pause("session observer", now + 6000, then=lambda: 1)
     elif n == "WriteProcessMemory":
         a, size = arg(1), arg(3); assert files[arg(0)] == "DiPO.exe"
         if a >= Dim.LIB:
@@ -1194,12 +1201,13 @@ def show():
     put(folder + "\\Run001\\view-0001.log", b"keep")
     os.makedirs(real("\\UHfake\\Northline-logs"))
     advance(25000)
+    check("active video leaves marked USB alone", os.listdir(real(folder)) == ["Run001"])
+    Car.unplug(); advance(11500)
     check("USB contains only the Northline log", os.listdir(real(folder + "\\Run002")) == ["view-0001.log"])
     check("old USB session untouched", open(real(folder + "\\Run001\\view-0001.log"), "rb").read() == b"keep")
     check("ignores nonnumeric mount", not os.listdir(real("\\UHfake\\Northline-logs")))
     check("but to one with the folder for it: this log, once, with the speed", (t := open(real("\\UH10\\Northline-logs\\Run002\\view-0001.log"), encoding="latin-1", newline="").read()) and len(t) > 2000 and the_log().startswith(t) and "large pieces" in t and re.search(r"\[delay\] a picture is decoded \d ms after it came \(at most \d+\), and drawn after \d ms", t) and re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (59|60) drawn", t), t[-600:])
     check("DiPO.exe is called with both signals, and let go at once", not Car.waits and max(int(x) for x in re.findall(r"(?:done|taken in) after (\d+) ms", the_log())) < 20, re.findall(r".* after \d+ ms", the_log()))
-    Car.unplug(); advance(600)
     check("the player was let go", Car.player == "none")
     good = {bytes((7 * i + k) % 251 for i in range(748)) for k in range(251)}
     check("all pictures are whole, copied in either way", len(rows) > 2000 and all(row in good for row in rows), (len(rows), [i for i, row in enumerate(rows) if row not in good][:20]))
@@ -1269,6 +1277,60 @@ def benchmark():
 
 
 benchpartial = benchmark
+
+
+# Northline 0.4.16. Session 2 is connecting even when the page still says ready.
+def usbphone():
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest)
+    start(lambda: Car.put(Car.SESSION, 2))
+    for state in (2, 3, 4):
+        Car.put(Car.SESSION, state); advance(11000)
+        check("no USB directory in session %d" % state, not os.listdir(dest) and props["usbState"] == 0, props)
+    Car.unplug(); advance(11000)
+    path = os.path.join(dest, "Run001", "view-0001.log")
+    check("idle export complete", props["usbState"] == 2 and os.path.isfile(path), props)
+    before = open(path, "rb").read()
+    Car.connect(); advance(1500)
+    check("new connection clears old success", props["usbState"] == 0, props)
+    advance(11000)
+    pending = the_log().encode("latin-1")
+    check("only local log grows", len(pending) > len(before) and open(path, "rb").read() == before)
+    Car.unplug(); advance(11000)
+    check("no missing or repeated bytes", open(path, "rb").read().startswith(pending) and props["usbState"] == 2)
+
+
+def usbunknown():
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest)
+    start(lambda: Car.put(Car.SESSION, 0)); advance(12000)
+    check("no export on unknown session", not os.listdir(dest))
+    Car.put(Car.SESSION, 1); advance(11000)
+    check("known idle restores export", props["usbState"] == 2)
+
+
+def usbstale():
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest)
+    start(); advance(8000)
+    check("old idle reading expires", log_io.get("paused") and not os.listdir(dest))
+    advance(11000)
+    check("fresh idle reading restores export", props["usbState"] == 2)
+
+
+def usbinterrupt():
+    saved = bytes(range(256)) * 200
+    put(HOME + "data\\out\\view-0001.log", saved)
+    put(HOME + "data\\out\\stats-0001.csv", b"report")
+    dest = real("\\UH10\\Northline-logs\\Run001")
+    os.makedirs(os.path.dirname(dest)); start(); advance(18000)
+    path = os.path.join(dest, "view-0001.log")
+    check("one in-flight chunk only", log_io.get("first") == 16384 and open(path, "rb").read() == saved[:16384])
+    check("no companion or open USB output", not os.path.exists(os.path.join(dest, "stats-0001.csv"))
+          and not any("Run001" in str(getattr(f, "name", "")) for f in files.values()) and props["usbState"] == 0, props)
+    Car.unplug(); advance(12000)
+    check("resume partial history and report", open(path, "rb").read() == saved
+          and open(os.path.join(dest, "stats-0001.csv"), "rb").read() == b"report" and props["usbState"] == 2, props)
 
 
 def usbretry():
@@ -2329,6 +2391,17 @@ def exits():
     came = updates = 0; advance(1000); return took
 
 
+# Adapted from nis057489 Core 34eaa6a, using our process-exit simulation.
+def exitbusy():
+    connected(); live(); advance(1000)
+    Car.busy = now + 4000
+    took = exits()
+    advance(5000)
+    check("factory display worker can continue after exit", not Car.waits and u32(Car.QUEUE + 16) == 0,
+          (Car.waits, u32(Car.QUEUE + 16), took))
+    check("busy shutdown remains bounded", took < 5500, took)
+
+
 def led_aside():
     """an earlier start was ended by force with the map on show: the driver display still has its last picture"""
     at, room = Dim.PIECE + 0x800000, 640 * 480 * 4
@@ -3210,6 +3283,10 @@ if STORY in ("touchmissing", "touchdll", "touchobject", "touchcancel"):
     expected = (expected + ["[touch] input unavailable"]) * count
     check("only the expected touch failures were logged",
           len(errors) == len(expected) and all(e in line for e, line in zip(expected, errors)), errors)
+    errors = []
+if STORY == "exitbusy":
+    check("only the injected display timeout was logged",
+          len(errors) == 1 and "said that 6 is on the screen, but no answer: 1" in errors[0], errors)
     errors = []
 if STORY == "ringlater":
     check("only the initial queue lookup missed", len(errors) == 1 and "there is no shared memory DIPOQUEUEMEM" in errors[0], errors)

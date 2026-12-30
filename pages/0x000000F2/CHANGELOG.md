@@ -1,3 +1,9 @@
+## 0.4.16
+
+- Pause USB exports while a phone connects or the receiver state is unknown. Use the phone and log stick separately.
+- Wait for the display handoff when closing the app with a busy factory receiver.
+- Bench testing only. The Park Assist incident reported with Lysview 0.1.0 remains unexplained.
+
 ## 0.4.15
 
 - Reduced OpenGL calls for direct and shared video. The simulator verified texture handling. Actual frame rate and touch latency remain unmeasured.

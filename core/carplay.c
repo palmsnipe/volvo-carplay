@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.13 on 2026-12-29. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.16 on 2026-12-30. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -962,8 +962,9 @@ static DWORD worker(void *unused)
       map_leave();  /* Stop advertising DIM before restoring the center screen. */
       if (ready) factory_size();
       map_end();                    /* an orderly end: the unit did not go down */
-      ending = 2;
       if (phase >= WAITING) end_live(LIVE_NO);
+      /* The display handoff and decoder stop are part of shutdown. */
+      ending = 2;
       return 0;
     }
     if (ready && now - listed > 2000) { listed = now; programs(); }
@@ -985,7 +986,11 @@ static DWORD worker(void *unused)
         ready = carplay_link > 0;
         continue;
       }
-      if (!look()) {
+      int observed = look();
+      /* Only a positive idle reading permits diagnostics. The page also says
+       * ready during session 2, when an iPhone may already be connecting. */
+      usb_idle_sample(observed && is.session == 1 && !ending ? now : 0);
+      if (!observed) {
         LOGE("[car] DiPO.exe has ended");
         connecting = 0;
         cancel_camera();
@@ -1290,7 +1295,10 @@ void carplay_end(void)
 {
   display_show(0);                                     /* the driver display is the car's again */
   ending = 1;
-  for (int i = 0; i < 100 && (ending != 2 || display_state > 0); i++) Sleep(20);
+  usb_idle_sample(0);
+  /* Allow the display worker its two-second reply timeout plus cleanup.
+   * Normal exits still return as soon as both displays are released. */
+  for (int i = 0; i < 250 && (ending != 2 || display_state > 0); i++) Sleep(20);
   screen_end();
   video_closed(); map_closed();                        /* not before the car's decoder is free again */
 }

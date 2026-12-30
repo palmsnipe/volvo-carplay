@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.12 on 2026-12-29. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.4.16 on 2026-12-30. See NOTICE.txt and README.md.
 /* log.c - the log. A line goes into memory and a thread takes it to the disk five times a second, so writing one costs no time
  * where it is written. Every run has a file of its own in data\out, and only the last ones are kept. Nothing private belongs into a line.
  * From SensusMirror. */
@@ -117,6 +117,21 @@ static int usb_state, write_error;
 int usb_result(void) { return __atomic_load_n(&usb_state, __ATOMIC_ACQUIRE); }
 static void usb_status(int state) { __atomic_store_n(&usb_state, state, __ATOMIC_RELEASE); }
 
+/* As in alew3/Core #30, avoid USB writes during a phone session. The
+ * observer normally samples at least every 250 ms. Fail closed at startup,
+ * on an unknown state or if it stops. Never block the observer on USB I/O. */
+static unsigned idle_sample;
+void usb_idle_sample(unsigned idle_at)
+{
+  __atomic_store_n(&idle_sample, idle_at, __ATOMIC_RELEASE);
+  if (!idle_at && usb_result()) usb_status(0);
+}
+static int can_export(void)
+{
+  unsigned at = __atomic_load_n(&idle_sample, __ATOMIC_ACQUIRE);
+  return at && GetTickCount() - at < 1000u;
+}
+
 static int to_stick(const wchar_t *folder, const wchar_t *from)
 {
   static BYTE piece[16384];
@@ -126,18 +141,19 @@ static int to_stick(const wchar_t *folder, const wchar_t *from)
   HANDLE a = CreateFileW(from, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
   if (a == INVALID_HANDLE_VALUE) return 0;
   int ok = 0;
+  if (!can_export()) { CloseHandle(a); return 0; }
   HANDLE b = CreateFileW(path, GENERIC_WRITE, 0, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   if (b != INVALID_HANDLE_VALUE) {
     DWORD size = SetFilePointer(b, 0, 0, 2);
     DWORD target = GetFileSize(a, 0);
     if (target < 0x80000000u && size <= target && SetFilePointer(a, (LONG)size, 0, 0) == size) {
-      while (size < target) {
+      while (size < target && can_export()) {
         DWORD left = target - size;
         if (!ReadFile(a, piece, left < sizeof piece ? left : sizeof piece, &n, 0) ||
-            !n || !WriteFile(b, piece, n, &put, 0) || put != n) break;
+            !n || !can_export() || !WriteFile(b, piece, n, &put, 0) || put != n) break;
         size += n;
       }
-      ok = size == target && FlushFileBuffers(b);
+      ok = size == target && can_export() && FlushFileBuffers(b);
     }
     CloseHandle(b);
   }
@@ -197,6 +213,7 @@ static DWORD stick_thread(void *unused)
   touch_stack(4);
   for (;;) {
     Sleep(10000);
+    if (!can_export()) { usb_status(0); continue; }
     int matches = 0;
     HANDLE h = FindFirstFileW(L"\\UH*", &r);
     if (h != INVALID_HANDLE_VALUE) {
@@ -219,7 +236,7 @@ static DWORD stick_thread(void *unused)
     while (path[k] && path[k] == folder[k]) ++k;
     if (path[k] || folder[k] != '\\' || !folder_exists(folder)) {
       folder[0] = 0;
-      for (int i = 1; i <= 999; ++i) {
+      for (int i = 1; i <= 999 && can_export(); ++i) {
         wsprintfW(marker, L"%s\\Run%03d", path, i);
         if (CreateDirectoryW(marker, 0)) {
           wsprintfW(folder, L"%s", marker);
@@ -229,15 +246,17 @@ static DWORD stick_thread(void *unused)
         if (!folder_exists(marker)) break;
       }
     }
+    if (!can_export()) { usb_status(0); continue; }
     if (!folder[0]) { usb_status(-1); continue; }
     usb_status(1);
     /* A slow or full stick gets the most recent evidence first. */
     int ok = copy_run(folder, run);
-    for (; previous <= retained; ++previous) {
+    for (; previous <= retained && can_export(); ++previous) {
       int index = run - previous;
       if (!copy_run(folder, index > 0 ? index : index + LAST_RUN)) { ok = 0; break; }
     }
-    if (!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ||
+    if (!can_export()) usb_status(0);
+    else if (!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ||
         __atomic_load_n(&stalled, __ATOMIC_ACQUIRE)) usb_status(-1);
     else usb_status(bench_pending() ? 1 : 2);
   }

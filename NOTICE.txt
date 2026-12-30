@@ -140,3 +140,11 @@ ZsomborRajki's iPlayView PR #85. Homebrew page format from aaayd's
 SPAppstore 1.7.0 repository guide.
 https://github.com/ZsomborRajki/iPlayView/pull/85
 https://github.com/aaayd/SPAppstore/blob/1.7.0/docs/repositories.md
+
+Northline 0.4.16, 2026-12-30. Changes by palmsnipe.
+USB export safeguards and interruption tests informed by alew3, Core PR #30.
+Bounded display shutdown and delayed exit tests adapted from nis057489's
+Sensus CarPlay Core changes, GPL-2.0-only.
+https://github.com/alew3/Sensus-CarPlay-Core/pull/30
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/b70a488833dbf84eba624b65b402306b3997c72b
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/34eaa6a7f47b06b625193ad6dff3514ae2bda618

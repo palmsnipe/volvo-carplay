@@ -14,6 +14,7 @@ int bench_seconds(void);
 int bench_fps(void);
 int bench_pending(void);
 int usb_result(void);
+void usb_idle_sample(unsigned idle_at);  /* zero closes the USB export gate */
 int dim_report(void);
 void report_line(int summary, const char *text);
 void bench_flush(void);

@@ -1,6 +1,14 @@
-# Northline 0.4.15 integration notes
+# Northline 0.4.16 integration notes
 
-Reviewed 29 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.16 · USB export and shutdown
+
+[alew3’s Core PR #30](https://github.com/alew3/Sensus-CarPlay-Core/pull/30) prompted the USB checks. The 0.4.15 ARM executable wrote to the simulated stick while a phone was connecting and while connected. We did not reproduce filesystem damage. Northline now requires an idle reading less than a second old. The USB worker rechecks before opening a destination and before each write of at most 16 KiB. It closes the files on interruption and resumes from the saved length on a later poll. Local logging continues. These checks use the factory session state, which can lag physical changes or miss an unrecognized device.
+
+The ARM tests cover connecting and connected states on both profiles, an unknown state, a stalled observer and a connection during the first block of a saved log. The latter test verifies that the worker closes the files, waits to copy the companion report and resumes without duplicating the prefix. Physical USB behavior and abrupt removal remain untested.
+
+[nis057489’s shutdown fix](https://github.com/nis057489/Sensus-CarPlay-Core/commit/b70a488833dbf84eba624b65b402306b3997c72b) and [regression tests](https://github.com/nis057489/Sensus-CarPlay-Core/commit/34eaa6a7f47b06b625193ad6dff3514ae2bda618) exposed an additional ordering problem here. Northline advertised completion before the display worker finished returning the screen. In both ARM profiles, 0.4.15 exited in 22 simulated milliseconds while the receiver was busy. When the receiver resumed four seconds later, it waited for a reply from the closed app. The worker now reports completion after display handoff and decoder stop requests. The app gives that worker up to five seconds, allowing for the two-second reply timeout and cleanup. Separate decoder waits can extend total shutdown time. The tests require the simulated receiver to be free and the app to exit within 5.5 seconds in this scenario. A forced kill can still interrupt cleanup.
 
 ## 0.4.15 · Video textures
 
@@ -161,7 +169,7 @@ The first Homebrew catalog distributes the [0.4.0 source build](https://github.c
 * **Driver map.** The phone, factory player, navigation configuration and display must all cooperate. The app requests a separate 640 × 384 picture. Sensus must already show the map layer. [Lysview owner reports](https://github.com/Zephyre195/lysviewv2.0/issues/4) concern a different version. Whether a particular phone shows the map and turn card, and how long it stays stable, needs a parked test.
 * **Returning to factory CarPlay.** The original page can stay blank or keep the wrong size. [Handoff changes](https://github.com/alew3/Sensus-CarPlay-Core/pull/17) remain experimental. Do not switch players repeatedly. Stop the trial if the camera, audio or either display misbehaves.
 * **Repeated launches.** [Allocation reuse](https://github.com/alew3/Sensus-CarPlay-Core/pull/11) is still under review. Northline does not persist a process address for reuse between launches. Repeated app restarts can therefore consume additional memory in the factory process until the unit restarts.
-* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.15 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
+* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.16 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
 
 ## Reading a parked test
 
