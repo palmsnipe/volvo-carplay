@@ -194,3 +194,8 @@ Northline 0.4.26, 2026-12-30. Changes by palmsnipe.
 Independent checks for display buffers reclaimed by Sensus, inspired by
 ZsomborRajki's driver display handoff review in iPlayView PR #105.
 https://github.com/ZsomborRajki/iPlayView/pull/105
+
+Northline 0.4.27, 2026-12-30. Changes by palmsnipe.
+Independent Qt timer changes for the collapsed page, inspired by
+ZsomborRajki's iPlayView performance review in PR #114.
+https://github.com/ZsomborRajki/iPlayView/pull/114

@@ -314,6 +314,7 @@ protected:
     if (!timer || e->timerId() != timer) return;
     // Retry once on the first watch tick, then only on layout changes.
     // While Qt refuses fast timers the watch can still drive status and video.
+    if (ticks == 24 && allowed && slowBeat) changeBeat(false);
     if (loaded && !beat) {
       if (ticks == 24) startBeat();
       if (!beat) onBeat();
@@ -331,7 +332,12 @@ protected:
       view->window()->requestActivate();
       if (blank < 40) ticks = 24;
     }
-    if (--ticks <= 0 && timer && beat) { killTimer(timer); timer = 0; LOG("[view] settled: state %u, %u frames drawn", last.layoutState, frameCount()); }
+    if (--ticks <= 0 && timer && beat) {
+      killTimer(timer);
+      timer = 0;
+      if (!allowed && !changing && last.layoutState == 2) changeBeat(true);
+      LOG("[view] settled: state %u, %u frames drawn", last.layoutState, frameCount());
+    }
   }
 
 private:
@@ -413,10 +419,10 @@ private:
       if (plain) DeleteFileW(plain_mark);
     }
     if (recoveryPage) return;
-    if (beat && !shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
+    if (beat && !slowBeat && !shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
-    if (beat && beats++ % 20) return;
+    if (beat && !slowBeat && beats++ % 20) return;
     int link = carplay_link;
     checkPlugLayout(link);
     resumeAfterCamera();
@@ -442,6 +448,20 @@ private:
     publish(2, "dim", dim_state); publish(3, "dimRate", dim_rate); publish(4, "dimChip", dim_chip); publish(5, "route", carplay_route);
   }
 
+  // After the layout watch settles, a collapsed page only needs status
+  // updates. Keep the current timer until Qt accepts its replacement.
+  bool slowBeat = false;
+  void changeBeat(bool slow)
+  {
+    if (!beat || slow == slowBeat) return;
+    int replacement = startTimer(slow ? 200 : 10, Qt::CoarseTimer);
+    if (replacement <= 0) return;
+    killTimer(beat);
+    beat = replacement;
+    slowBeat = slow;
+    beats = 0;
+  }
+
   void startBeat()
   {
     beat = startTimer(10, Qt::CoarseTimer);
@@ -464,6 +484,7 @@ private:
   {
     if (on == allowed || (on && !loaded)) return;
     allowed = on;
+    if (on && slowBeat) changeBeat(false);
     stalledSamples = 0;
     updateBadge();
     LOG("[view] window %s", on ? "shown" : "hidden");

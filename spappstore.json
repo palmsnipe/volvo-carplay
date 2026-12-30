@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.26",
-      "versionCode": 30,
-      "summary": "Bench testing only. Preserves DIM buffers reclaimed by Sensus. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
+      "version": "0.4.27",
+      "versionCode": 31,
+      "summary": "Bench testing only. Fewer timer callbacks when collapsed. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.26.zip",
-      "size": 432125,
-      "sha256": "b568853a69395667030f03ffa272e1fca63ceede0e4e76a4c2bcddad55ffa40d",
+      "url": "packages/0x000000F2-0.4.27.zip",
+      "size": 432385,
+      "sha256": "aaaff2366a741305040cca7a7d5796514fa8b68ebae62c84b19657edb0417fd8",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.26",
+          "versionCode": 30,
+          "url": "packages/0x000000F2-0.4.26.zip",
+          "size": 432125,
+          "sha256": "b568853a69395667030f03ffa272e1fca63ceede0e4e76a4c2bcddad55ffa40d",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.25",
           "versionCode": 29,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.15.zip",
           "size": 428463,
           "sha256": "aecd05ebd6c738b444dade2f5342570f744e05e6de471798555fadfaf92f60b4",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.14",
-          "versionCode": 18,
-          "url": "packages/0x000000F2-0.4.14.zip",
-          "size": 428310,
-          "sha256": "89409fd412ef569eb8115b37f252d3d9efea190c9ef049d9685252a59c5b378c",
           "ihu": [
             "3.2"
           ]

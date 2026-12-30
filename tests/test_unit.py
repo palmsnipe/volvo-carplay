@@ -57,6 +57,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
                 "exitunreadable", "exitunreadable_new", "exitstock", "exitstock_new"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
+STORIES.extend(("idlebeat", "idlebeat_new", "beatdenied", "beatreturn", "beatcycle", "beatconnect"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -560,6 +561,8 @@ def on_call(_uc, at, _size, _):
         interval = arg(1)
         attempts.append(interval)
         reject = ((STORY == "timerfirst" and interval == 10 and attempts.count(10) == 1)
+                  or (STORY == "beatdenied" and interval == 200)
+                  or (STORY == "beatreturn" and interval == 10 and log_io.pop("deny", False))
                   or (STORY == "timerwatch" and interval < 250)
                   or (STORY == "timerlater" and not log_io.get("allow")))
         r = 0
@@ -1120,7 +1123,9 @@ def advance(ms):
                 then, t.on, t.then = t.then, None, None
                 run(t, then() if then else None); ran = True
         for i, t in list(timers.items()):
-            if t[1] <= now: t[1] = now + t[0]; w32(SCRATCH + 128, i); call(u32(u32(t[2]) + 24), t[2], SCRATCH + 128)
+            if t[1] <= now:
+                if "ticks" in log_io: log_io["ticks"] += 1
+                t[1] = now + t[0]; w32(SCRATCH + 128, i); call(u32(u32(t[2]) + 24), t[2], SCRATCH + 128)
         while came:
             came -= 1
             if notifications["drop"]:
@@ -2885,6 +2890,44 @@ def pagemissing():
 
 
 # Northline 0.4.4. Regression cases run against the packaged ARM executable.
+def idlebeat():
+    def active(): return sorted(t[0] for t in timers.values() if t[1] != NEVER)
+    connected()
+    if STORY == "beatcycle":
+        live()
+        place(2); press(2, 0); advance(900); place(3); advance(7000)
+        check("a brief collapse leaves the tile responsive", active() == [10], active())
+    place(2); advance(7100)
+    log_io["ticks"] = 0
+    advance(2000)
+    if STORY == "beatdenied":
+        check("Qt refusal leaves one fast timer and no retry loop",
+              active() == [10] and attempts.count(200) == 1, (attempts, active()))
+    else:
+        check("ten status ticks in two hidden seconds", log_io["ticks"] == 10 and active() == [200],
+              (log_io["ticks"], active()))
+    if STORY == "beatconnect":
+        Car.unplug(); advance(1300)
+        check("the hidden page observes disconnection", props["car"] == 1, props)
+        Car.connect(); advance(1900)
+        check("reconnection never expands a hidden page",
+              props["car"] == 2 and not Car.stream and not full_requests and not Car.asked_menu, props)
+    if STORY == "beatreturn": log_io["deny"] = True
+    place(4)
+    if STORY == "beatreturn":
+        check("a rejected restart retains the slow timer", active() == [200, 250], active())
+        advance(400)
+    check("fullscreen has a fast timer immediately or on the first retry", active().count(10) == 1, active())
+    advance(6500)
+    check("no duplicate status timer", active() == [10], active())
+    # When the phone reconnects to a closed page it gets the factory size.
+    if STORY == "beatconnect": live((10, 244, 748, 480))
+    else: live()
+
+
+beatdenied = beatreturn = beatcycle = beatconnect = idlebeat
+
+
 def timerfirst():
     connected()
     check("the regular timer recovers after one rejection", attempts.count(10) >= 2 and props.get("car") == 2, attempts)

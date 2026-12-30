@@ -1,3 +1,9 @@
+## 0.4.27
+
+- Reduce Qt timer callbacks while collapsed. Keep the visible tile and fullscreen responsive.
+- DIM stays off by default. Audio priority remains 0. Use 0.4.19 for priority 1.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.26
 
 - Leave driver display buffers alone when Sensus has already reclaimed them. DIM stays optional and off by default.

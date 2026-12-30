@@ -1,6 +1,14 @@
-# Northline 0.4.26 integration notes
+# Northline 0.4.27 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.27 · Collapsed page timer
+
+[ZsomborRajki’s iPlayView PR #114](https://github.com/ZsomborRajki/iPlayView/pull/114) prompted a check of the idle Qt timer. Northline already skipped 19 of every 20 status updates, but still ran the callback. The shell now requests 200 ms only after its six-second layout watch settles in state 2. State 3 (the visible tile) and state 4 (fullscreen) retain 10 ms. The old timer stays active if Qt refuses the new one. On reopening the layout watch can retry a failed fast timer once. The receiver, video worker, driver display and system menu polling are unchanged.
+
+Six ARM cases check both supported profiles, a brief collapse, reconnect while closed and timer refusal in each direction. In a stable collapsed window, `idlebeat` and `idlebeat_new` counted 200 Qt callbacks in two seconds with 0.4.26 and 10 with 0.4.27. The separate performance test includes part of the settling time. It counted 356 simulated system calls per second while closed, down from 407.8. These figures do not measure vehicle power use or actual scheduling.
+
+[Nordlys’s call return change](https://github.com/mortymortmort/Nordlys/commit/cd3f4b9c403ab2eefe3cffbdac5aed2840738e07) targets a different interface. A simulated release just before the call can leave Northline idle. Artificially removing the system’s display ownership during a call can look like a dismissal. Neither sequence is confirmed in the XC40. This release adds no automatic retries.
 
 ## 0.4.26 · Driver display handoff
 
