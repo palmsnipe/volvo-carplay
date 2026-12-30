@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.18 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.23 on 2026-12-30. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -361,17 +361,45 @@ static int look(void)                                  /* 0: DiPO.exe is not the
 }
 
 /* ---- the picture's place, for touches ---- */
-static u32 area_was[4];
+/* Each control can disappear or acquire its own layout during unplug.
+ * Keep the previous and applied rectangles only for successful changes. */
+typedef struct { u32 input, object, before[4], applied[4]; } touch_area;
+static touch_area input_area, thread_area;
+
+static void remember_area(touch_area *area, u32 object, const u32 *before, const u32 *applied)
+{
+  if (area->input != is.input || area->object != object || memcmp(area->applied, before, 16))
+    memcpy(area->before, before, 16);
+  area->input = is.input;
+  area->object = object;
+  memcpy(area->applied, applied, 16);
+}
+
 static void place_touches(const u32 *a)
 {
   if (!is.input) return;
   u32 v[4], thread = word(is.input + 8);
   if (peek(is.input + 0xC, v, 16) && memcmp(v, a, 16)) {
-    if (!area_was[2]) memcpy(area_was, v, 16);
     LOG("[car] touches: from %u,%u %ux%u to %u,%u %ux%u", v[0], v[1], v[2], v[3], a[0], a[1], a[2], a[3]);
-    poke(is.input + 0xC, a, 16);
+    if (poke(is.input + 0xC, a, 16)) remember_area(&input_area, is.input, v, a);
   }
-  if (thread && peek(thread + 0xF0, v, 16) && memcmp(v, a, 16)) poke(thread + 0xF0, a, 16);
+  if (thread && peek(thread + 0xF0, v, 16) && memcmp(v, a, 16) && poke(thread + 0xF0, a, 16))
+    remember_area(&thread_area, thread, v, a);
+}
+
+static void restore_touches(void)
+{
+  u32 v[4];
+  if (is.input && input_area.input == is.input && word(build->input) == is.input &&
+      peek(is.input + 0xC, v, 16) &&
+      !memcmp(v, input_area.applied, 16) && word(build->input) == is.input)
+    poke(is.input + 0xC, input_area.before, 16);
+  u32 thread = thread_area.object;
+  if (is.input && thread_area.input == is.input && word(build->input) == is.input &&
+      word(is.input + 8) == thread && peek(thread + 0xF0, v, 16) &&
+      !memcmp(v, thread_area.applied, 16) && word(build->input) == is.input && word(is.input + 8) == thread)
+    poke(thread + 0xF0, thread_area.before, 16);
+  input_area.input = thread_area.input = 0;
 }
 
 /* ---- taking the screen for the phone, and giving it back ---- */
@@ -824,7 +852,7 @@ static void end_live(int how)
   stock_stream = for_its_page();
   known_small = 0;
   if (!stock_stream) give_back(0);
-  if (area_was[2]) place_touches(area_was);
+  restore_touches();
   video_stop();
   carplay_w = 0; memset(&stream_is, 0, sizeof stream_is); memset(&count, 0, sizeof count);
   turn_to(IDLE);
@@ -997,7 +1025,7 @@ static DWORD worker(void *unused)
         __atomic_store_n(&view_menu, SAID_UNKNOWN, __ATOMIC_RELEASE);
         stock_stream = 0;
         map_gone();
-        calls = 0; ready = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
+        calls = 0; ready = 0; input_area.input = thread_area.input = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
         continue;
       }

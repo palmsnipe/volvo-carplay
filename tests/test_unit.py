@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime"]
+STORIES.extend(("rectswap", "rectswap_new", "rectthread", "rectchanged", "rectgone", "rectnormal", "rectnext", "rectsame", "rectthreadsame"))
 STORIES.extend(("plughide", "plughide_new", "plugtile", "pluglate", "plugwill", "plugsteady", "plugclosed", "plugcancel", "pluglimit"))
 STORIES.extend(("swapwait", "swapwait_new", "swaplate", "swapcancel"))
 STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerarapid", "camerareject",
@@ -2315,6 +2316,52 @@ def again():
     press(1, 1); advance(600); check("and a tap sets it", picture_size() == Car.OURS)
     check("manual retry re-arms guard", os.path.exists(real(HOME + "data\\full-try")))
     advance(12000); to = real("\\UH3\\Northline-logs\\Run001"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (1, 4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
+
+
+def rectswap():
+    """Only restore the touch geometry we changed for this connection."""
+    def rect(address):
+        return struct.unpack_from("<4I", Car.mem, address)
+
+    connected(); live(); advance(500)
+    original = (10, 424, 748, 480)
+    other = (8, 320, 748, 576)
+    screen, worker = Car.INPUT + 0xC, Car.THREAD + 0xF0
+    check("both touch areas follow fullscreen", rect(screen) == rect(worker) == (10, 56, 748, 856))
+    Car.unplug()
+    if STORY in ("rectsame", "rectthreadsame"):
+        other = (10, 56, 748, 856)  # same dimensions, different control
+    if STORY in ("rectswap", "rectgone", "rectsame"):
+        Car.put(Car.AT_INPUT, 0 if STORY == "rectgone" else Car.INPUT + 0x400)
+        screen += 0x400
+        Car.put(screen, *other)
+    if STORY in ("rectthread", "rectthreadsame"):
+        Car.put(Car.INPUT + 8, Car.THREAD + 0x400)
+        worker += 0x400
+        Car.put(worker, *other)
+    if STORY == "rectchanged":
+        Car.put(screen, *other); Car.put(worker, *other)
+    before = len(Car.written)
+    advance(1800)
+    check("direct unplug retires video", props["live"] == 0 and Decoder.freed == 1, props)
+    writes = {a for a, size in Car.written[before:]}
+    if STORY in ("rectswap", "rectgone", "rectchanged", "rectsame"):
+        check("replacement or reset area stays intact", rect(screen) == other and screen not in writes, rect(screen))
+    else:
+        check("original touch area restored", rect(screen) == original, rect(screen))
+    if STORY in ("rectthread", "rectchanged", "rectthreadsame"):
+        check("new worker geometry stays intact", rect(worker) == other and worker not in writes, rect(worker))
+    if STORY in ("rectnormal", "rectnext"):
+        check("original worker restored", rect(worker) == original, rect(worker))
+    if STORY == "rectnext":
+        Car.put(screen, *other); Car.put(worker, *other)
+        Car.connect(); advance(1500); press(2, 1)
+        check("second session reaches playback", until(lambda: props["live"] == 2, 6000), props)
+        advance(400); Car.unplug(); advance(1800)
+        check("second session restores its own areas", rect(screen) == rect(worker) == other, rect(screen))
+
+
+rectthread = rectchanged = rectgone = rectnormal = rectnext = rectsame = rectthreadsame = rectswap
 
 
 def plughide():

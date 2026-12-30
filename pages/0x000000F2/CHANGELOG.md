@@ -1,3 +1,9 @@
+## 0.4.23
+
+- On disconnect, Northline checks that the touch controls and their layout still match what it changed before restoring the previous layout.
+- Each connection keeps its own touch settings. Audio priority stays at 0.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.22
 
 - When a phone connects after a long wait, Northline checks whether Sensus has moved the app to a tile or closed it. If closed, open it again manually.

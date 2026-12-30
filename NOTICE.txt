@@ -174,3 +174,8 @@ Northline 0.4.22, 2026-12-30. Changes by palmsnipe.
 A short check of the waiting page layout on wired connection and ARM tests
 inspired by ZsomborRajki's iPlayView USB connection investigation.
 https://github.com/ZsomborRajki/iPlayView/pull/91
+
+Northline 0.4.23, 2026-12-30. Changes by palmsnipe.
+Independent touch layout restoration checks and ARM regressions prompted by
+ZsomborRajki's iPlayView investigation of direct iPhone disconnects.
+https://github.com/ZsomborRajki/iPlayView/pull/92
