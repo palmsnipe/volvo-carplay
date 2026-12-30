@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.16 on 2026-12-30. See NOTICE.txt and README.md.
+// Modified by palmsnipe for Northline 0.4.28 on 2026-12-30. See NOTICE.txt and README.md.
 /* log.c - the log. A line goes into memory and a thread takes it to the disk five times a second, so writing one costs no time
  * where it is written. Every run has a file of its own in data\out, and only the last ones are kept. Nothing private belongs into a line.
  * From SensusMirror. */
@@ -114,6 +114,7 @@ static DWORD log_thread(void *unused)
 /* palmsnipe, 2026-12-27. Opt in with a folder on a single numeric UH mount.
  * A new directory protects logs from previous sessions, even after reinstall. */
 static int usb_state, write_error;
+static unsigned report_generation;
 int usb_result(void) { return __atomic_load_n(&usb_state, __ATOMIC_ACQUIRE); }
 static void usb_status(int state) { __atomic_store_n(&usb_state, state, __ATOMIC_RELEASE); }
 
@@ -155,7 +156,7 @@ static int to_stick(const wchar_t *folder, const wchar_t *from)
       }
       ok = size == target && can_export() && FlushFileBuffers(b);
     }
-    CloseHandle(b);
+    if (!CloseHandle(b)) ok = 0;
   }
   CloseHandle(a);
   return ok;
@@ -177,7 +178,7 @@ void report_line(int summary, const char *text)
 {
   static const char header[] = "test,elapsed_ms,interval_ms,received,decoded,drawn,swaps,uploaded,shared,direct,dim,live,lent,map_decoded,cluster_draws,display,route,dim_rate\r\n";
   wchar_t path[340];
-  if (usb_result() == 2) usb_status(1);
+  if (usb_result() == 2) usb_status(3);
   report_path(path, summary ? 2 : 1, run);
   HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   DWORD n, len = (DWORD)strlen(text);
@@ -190,6 +191,7 @@ void report_line(int summary, const char *text)
     LOGE("[benchmark] report write failed, error %u", GetLastError());
   }
   CloseHandle(h);
+  __atomic_add_fetch(&report_generation, 1u, __ATOMIC_RELEASE);
 }
 
 static int copy_run(const wchar_t *folder, int index)
@@ -204,10 +206,36 @@ static int copy_run(const wchar_t *folder, int index)
   return ok;
 }
 
+static int path_missing(const wchar_t *path)
+{
+  if (GetFileAttributesW(path) != 0xFFFFFFFFu) return 0;
+  DWORD error = GetLastError();
+  return error == 2 || error == 3;   /* file or path not found */
+}
+
+/* Once the snapshot is closed, check only for removal. Never reopen the
+ * output on a log update, a second stick or a phone state change. Require
+ * two missing-path readings, not a generic storage error, to rearm. */
+static void wait_for_removal(const wchar_t *mount, const wchar_t *marker)
+{
+  int missing = 0;
+  for (;;) {
+    Sleep(1000);
+    if (!can_export()) { missing = 0; usb_status(0); continue; }
+    if (!usb_result()) usb_status(3);   /* the phone may have generated new logs */
+    // A mount lookup can fail even when the marker is still readable.
+    if (path_missing(mount) && path_missing(marker)) {
+      if (++missing == 2) { usb_status(0); return; }
+      continue;
+    }
+    missing = 0;
+  }
+}
+
 static DWORD stick_thread(void *unused)
 {
   static WIN32_FIND_DATAW r;
-  static wchar_t folder[224], path[340], marker[200];
+  static wchar_t folder[224], path[340], marker[200], mount[16];
   int previous = 1;
   (void)unused;
   touch_stack(4);
@@ -226,6 +254,7 @@ static DWORD stick_thread(void *unused)
         wsprintfW(marker, L"\\%s\\%s", name, core->stick_logs);
         if (folder_exists(marker)) {
           ++matches;
+          wsprintfW(mount, L"\\%s", name);
           wsprintfW(path, L"%s", marker);
         }
       } while (FindNextFileW(h, &r));
@@ -250,6 +279,7 @@ static DWORD stick_thread(void *unused)
     if (!folder[0]) { usb_status(-1); continue; }
     usb_status(1);
     /* A slow or full stick gets the most recent evidence first. */
+    unsigned generation = __atomic_load_n(&report_generation, __ATOMIC_ACQUIRE);
     int ok = copy_run(folder, run);
     for (; previous <= retained && can_export(); ++previous) {
       int index = run - previous;
@@ -258,7 +288,11 @@ static DWORD stick_thread(void *unused)
     if (!can_export()) usb_status(0);
     else if (!ok || __atomic_load_n(&write_error, __ATOMIC_ACQUIRE) ||
         __atomic_load_n(&stalled, __ATOMIC_ACQUIRE)) usb_status(-1);
-    else usb_status(bench_pending() ? 1 : 2);
+    else if (!bench_pending() && generation == __atomic_load_n(&report_generation, __ATOMIC_ACQUIRE)) {
+      usb_status(2);
+      wait_for_removal(mount, path);
+      folder[0] = 0;
+    }
   }
 }
 

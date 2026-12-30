@@ -78,7 +78,8 @@ Item {
             if (usbState === -2) return "Use one diagnostics stick"
             if (usbState === -1) return "Check USB and log storage"
             if (usbState === 1) return "Copying logs to USB…"
-            if (usbState === 2) return "Logs copied to USB"
+            if (usbState === 2) return "Logs copied · Northline finished"
+            if (usbState === 3) return "Remove USB until this clears"
             if (testState >= 3) return "Insert USB with Northline-logs"
         }
         if (car === 1) return "Connect the iPhone."

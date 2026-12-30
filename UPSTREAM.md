@@ -1,6 +1,12 @@
-# Northline 0.4.27 integration notes
+# Northline 0.4.28 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.28 · USB log snapshots
+
+[Homebrew issue #66](https://github.com/aaayd/SPAppstore/issues/66) and [PR #67](https://github.com/aaayd/SPAppstore/pull/67) prompted an independent check. In `usbdone` and `usbdone_new`, the 0.4.27 ARM executable reopened the completed log for writing on both simulated profiles. The new copy worker waits after a successful flush and close. An interrupted transfer can still resume. If a benchmark report changes during a copy, the worker checks again on the next pass.
+
+The app checks the mount and marker once per second while the receiver is idle. Two consecutive readings must report both paths missing. Transient errors, a second marked drive and a phone cycle must leave a completed snapshot alone. An observed removal permits a new numbered folder. The tests also cover a failed output close and retry. They use simulated storage. A brief swap can go unseen, and a persistent fault that reports both paths missing can look like a removal. The app cannot detect writes by other programs or guarantee filesystem durability.
 
 ## 0.4.27 · Collapsed page timer
 

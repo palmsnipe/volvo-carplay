@@ -20,7 +20,7 @@ When closing or returning to factory CarPlay, Northline now leaves replaced, unr
 
 ## Media priority test
 
-0.4.27 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
+0.4.28 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
 
 ## Wired CarPlay for Sensus IHU 3.2
 
@@ -31,7 +31,7 @@ Northline uses the factory CarPlay connection. It requires working wired CarPlay
 - If Sensus switches screens as the phone connects, Northline checks its new position. If it closes, reopen Northline manually.
 - The driver map is optional and off by default. It requires compatible navigation hardware. Open the tile with the phone disconnected to see the settings and diagnostics.
 
-For diagnostics, disconnect the phone or adapter before inserting the log stick. Wait for Logs copied to USB and for activity to stop. Remove the stick before reconnecting.
+For diagnostics, disconnect the phone or adapter before inserting the log stick. Wait for “Logs copied · Northline finished” and for all activity to stop. Northline stops writing after one snapshot. Other apps may still write. Remove the stick before reconnecting. For another snapshot, keep the phone disconnected and wait for the USB message to clear before reinserting the stick.
 
 If the main screen fails to load, a separate page points you to Homebrew. Press Home, open Homebrew and reinstall Northline or choose an earlier version. This requires a working Homebrew installation.
 

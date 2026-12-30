@@ -58,6 +58,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
 STORIES.extend(("idlebeat", "idlebeat_new", "beatdenied", "beatreturn", "beatcycle", "beatconnect"))
+STORIES.extend(("usbdone", "usbdone_new", "usbremount", "usbglitch", "usbextra", "usbclose"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -309,6 +310,8 @@ def handle(v):
 
 
 def changes(path):
+    if path.startswith("\\UH") and "after" in log_io:
+        log_io["after"].append(path)
     assert MAY_WRITE.match(path), "it writes to " + path
     return real(path)
 
@@ -425,12 +428,20 @@ def on_call(_uc, at, _size, _):
                 log_io["retry"] = f.tell()
     elif n in ("CloseHandle", "CloseToolhelp32Snapshot", "FindClose"):
         f = files.pop(arg(0), None); r = 1
-        if hasattr(f, "close"): f.close()
+        if hasattr(f, "close"):
+            f.close()
+            if STORY == "usbclose" and "Run001" in f.name and now < 18000:
+                r = 0
     elif n in ("DeleteFileW", "MoveFileW", "CreateDirectoryW"):
         p = changes(wstr(arg(0)))
         try: os.remove(p) if n[0] == "D" else os.mkdir(p) if n[0] == "C" else os.rename(p, changes(wstr(arg(1)))); r = 1
         except OSError: pass
-    elif n == "GetFileAttributesW": p = real(wstr(arg(0))); r = 0xFFFFFFFF if not os.path.exists(p) else 0x10 if os.path.isdir(p) else 0x80
+    elif n == "GetFileAttributesW":
+        p = real(wstr(arg(0)))
+        r = 0xFFFFFFFF if not os.path.exists(p) else 0x10 if os.path.isdir(p) else 0x80
+        if r == 0xFFFFFFFF: last_error = 2
+        if STORY == "usbglitch" and p == real("\\UH10") and log_io.get("errors"):
+            last_error, r = log_io["errors"].pop(0), 0xFFFFFFFF
     elif n == "FindFirstFileW":
         d, _, pat = wstr(arg(0)).rpartition("\\")
         d = real(d); pat = pat.rstrip("*").lower()
@@ -1324,7 +1335,57 @@ def usbphone():
     pending = the_log().encode("latin-1")
     check("only local log grows", len(pending) > len(before) and open(path, "rb").read() == before)
     Car.unplug(); advance(11000)
-    check("no missing or repeated bytes", open(path, "rb").read().startswith(pending) and props["usbState"] == 2)
+    check("a phone cycle cannot restart a completed copy",
+          open(path, "rb").read() == before and props["usbState"] == 3, props)
+    remount()
+    later = os.path.join(dest, "Run002", "view-0001.log")
+    check("new snapshot includes the intervening bytes exactly once",
+          os.path.isfile(later) and open(later, "rb").read().startswith(pending)
+          and open(path, "rb").read() == before and props["usbState"] == 2)
+
+
+def remount():
+    root = real("\\UH10")
+    os.rename(root, root + ".away")
+    advance(3300)
+    check("removal clears the USB result", props["usbState"] == 0, props)
+    os.rename(root + ".away", root)
+    advance(11500)
+
+
+def usbdone():
+    dest = real("\\UH10\\Northline-logs")
+    os.makedirs(dest); start(); advance(11000)
+    path = os.path.join(dest, "Run001", "view-0001.log")
+    before = open(path, "rb").read()
+    check("completed with no open USB output", props["usbState"] == 2 and before and
+          not any("Run001" in str(getattr(f, "name", "")) for f in files.values()))
+    log_io["after"] = []
+    if STORY == "usbglitch":
+        log_io["errors"] = [2, 5, 5, 3, 21, 2, 2, 2]
+    if STORY == "usbextra":
+        os.makedirs(real("\\UH11\\Northline-logs")); advance(11000)
+        os.rmdir(real("\\UH11\\Northline-logs"))
+    place(4); advance(21500)
+    check("local log grew", len(the_log().encode("latin-1")) > len(before))
+    check("no USB write access after completion", not log_io["after"] and
+          open(path, "rb").read() == before and props["usbState"] == 2, log_io["after"])
+    if STORY == "usbglitch": check("all transient errors exercised", not log_io["errors"])
+    if STORY == "usbremount":
+        remount()
+        later = os.path.join(dest, "Run002", "view-0001.log")
+        check("another insertion gets a new snapshot", os.path.isfile(later) and
+              os.path.getsize(later) > len(before) and open(path, "rb").read() == before)
+
+
+usbremount = usbglitch = usbextra = usbdone
+
+
+def usbclose():
+    os.makedirs(real("\\UH10\\Northline-logs")); start(); advance(11000)
+    check("a failed USB close prevents success", props["usbState"] == -1, props)
+    advance(11000)
+    check("a later successful close completes the snapshot", props["usbState"] == 2, props)
 
 
 def usbunknown():

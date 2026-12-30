@@ -199,3 +199,9 @@ Northline 0.4.27, 2026-12-30. Changes by palmsnipe.
 Independent Qt timer changes for the collapsed page, inspired by
 ZsomborRajki's iPlayView performance review in PR #114.
 https://github.com/ZsomborRajki/iPlayView/pull/114
+
+Northline 0.4.28, 2026-12-30. Changes by palmsnipe.
+Independent USB snapshot and status changes prompted by daifuku-labs
+and samazak in Homebrew issue #66 and pull request #67.
+https://github.com/aaayd/SPAppstore/issues/66
+https://github.com/aaayd/SPAppstore/pull/67
