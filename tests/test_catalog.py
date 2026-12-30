@@ -37,6 +37,34 @@ class Catalog(unittest.TestCase):
         self.assertEqual([line for line in changes if line.startswith("## ")],
                          ["## " + v["version"] for v in [app, *app["versions"], *archive]])
 
+    def test_audio_comparison(self):
+        """Isolate audio priority from all other playback and UI changes."""
+        path = ROOT / "packages"
+        with ZipFile(path / f"{PACKAGE}-0.4.19.zip") as baseline, \
+                ZipFile(path / f"{PACKAGE}-0.4.20.zip") as media:
+            self.assertCountEqual(baseline.namelist(), media.namelist())
+            for name in baseline.namelist():
+                with self.subTest(name=name):
+                    old, new = baseline.read(name), media.read(name)
+                    if name == "ManifestFile.ini":
+                        text = old.decode("utf-16")
+                        self.assertIn("ApplicationCategory     = 3", text)
+                        for original, replacement in (
+                            ('"86486272AW"', '"86486272AX"'),
+                            ("AudioOutputPriority     = 1", "AudioOutputPriority     = 0"),
+                            ("ApplicationVersion      = 23", "ApplicationVersion      = 24"),
+                            ('"v0.4.19"', '"v0.4.20"'),
+                        ):
+                            self.assertEqual(text.count(original), 1)
+                            text = text.replace(original, replacement)
+                        self.assertEqual(text, new.decode("utf-16"))
+                    else:
+                        if name == "Northline.exe":
+                            self.assertEqual(old.count(b"0.4.19"), 2)
+                            old = without_link_time(old).replace(b"0.4.19", b"0.4.20")
+                            new = without_link_time(new)
+                        self.assertEqual(sha256(old).digest(), sha256(new).digest())
+
     def test_release(self):
         catalog = json.loads((ROOT / "spappstore.json").read_bytes())
         self.assertIs(catalog["discoverable"], False)

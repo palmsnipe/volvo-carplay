@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.19",
-      "versionCode": 23,
-      "summary": "Experimental fullscreen wired CarPlay for Sensus IHU 3.2. Requires factory CarPlay. Optional driver map. Bench testing only. See Park Assist warning.",
+      "version": "0.4.20",
+      "versionCode": 24,
+      "summary": "Bench testing only. Audio priority 0 comparison for IHU 3.2. May interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.19.zip",
-      "size": 430115,
-      "sha256": "4672d04f08aecc50ace37e0183ca1f76623b94410e10fa2cec293312107aa5fa",
+      "url": "packages/0x000000F2-0.4.20.zip",
+      "size": 430117,
+      "sha256": "ec9c36fc4a39f1223ee696dccb2e0cceffd5ef2f7300e5523e3d33c39283d01c",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.19",
+          "versionCode": 23,
+          "url": "packages/0x000000F2-0.4.19.zip",
+          "size": 430115,
+          "sha256": "4672d04f08aecc50ace37e0183ca1f76623b94410e10fa2cec293312107aa5fa",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.18",
           "versionCode": 22,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.8.zip",
           "size": 426463,
           "sha256": "2f394840d18b2229748e537bf95db80318c06c59018b362cc7cfd03d62dc2267",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.7",
-          "versionCode": 11,
-          "url": "packages/0x000000F2-0.4.7.zip",
-          "size": 426132,
-          "sha256": "8c1e42dd3d1e4ca675b8f1ee4e362e2ebd5f99450efd2537bb26e281e214b5ff",
           "ihu": [
             "3.2"
           ]

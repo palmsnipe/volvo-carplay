@@ -18,7 +18,7 @@ python "$STORE/tools/repo-tool.py" check .
 python tests/test_catalog.py -v
 ```
 
-4. Require all three catalog tests to run. They compare the complete payload to the local build, ignoring only the PE link timestamp. Run the [community conflict checker](https://github.com/aaayd/SPAppstore-Repo/blob/main/tools/check-conflicts.py) against both `main` and `beta` of SPAppstore-Repo. With a fetch of both branches in that checkout, set `COMMUNITY` to its absolute path and run the following with Pillow installed.
+4. Require all four catalog tests to run. The media branch also compares the original and trial ZIPs. The build checks compare the complete payload to the local build, ignoring only the PE link timestamp. Run the [community conflict checker](https://github.com/aaayd/SPAppstore-Repo/blob/main/tools/check-conflicts.py) against both `main` and `beta` of SPAppstore-Repo. With a fetch of both branches in that checkout, set `COMMUNITY` to its absolute path and run the following with Pillow installed.
 
 ```sh
 GIT_DIR="$COMMUNITY/.git" python "$COMMUNITY/tools/check-conflicts.py" "$PWD" \
