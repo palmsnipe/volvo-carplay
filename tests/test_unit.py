@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime"]
+STORIES.extend(("plughide", "plughide_new", "plugtile", "pluglate", "plugwill", "plugsteady", "plugclosed", "plugcancel", "pluglimit"))
 STORIES.extend(("swapwait", "swapwait_new", "swaplate", "swapcancel"))
 STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerarapid", "camerareject",
                 "cameraoverlay", "cameraauto", "cameranoframe", "camerahome", "cameraunplug", "camerastop",
@@ -221,6 +222,7 @@ attempts, log_io = [], {}
 props, links, timers, drawn, updates, tiles = {}, {}, {}, {}, 0, []
 notifications = {"drop": 0, "lost": 0}
 came, out_at, late, rows = 0, None, [], []                                   # signals on their way to the window's thread; when a picture was decoded; how long each took to be drawn
+layout_reads = []
 layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
 owned = []                                                                   # names that other programs have
@@ -560,7 +562,9 @@ def on_call(_uc, at, _size, _):
     elif n.startswith("?update@"): updates += 1; work["redraws"] += 1
     elif n.startswith("?activate@"): assert links["came()"][2] == 2, "not queued: it would run on the decoder's thread"; came += 1
     elif n.startswith("?exec@"): return pause("exec", NEVER)
-    elif n == "?getWidgetAttribute@QIVIBuiltInSystemUI@@QBA?AUSystemUI_LayoutInfo@@XZ": w32(arg(1), *layout); r = arg(1)
+    elif n == "?getWidgetAttribute@QIVIBuiltInSystemUI@@QBA?AUSystemUI_LayoutInfo@@XZ":
+        layout_reads.append(now)
+        w32(arg(1), *layout); r = arg(1)
     elif n == "?requestFullScreenView@QIVIBuiltInSystemUI@@QBAXXZ":
         assert current is gui, "SysUI must be called on the GUI thread"
         full_requests.append(dict(time=now, status=Car.get(Car.STATUS), layout=layout[-1],
@@ -2311,6 +2315,56 @@ def again():
     press(1, 1); advance(600); check("and a tap sets it", picture_size() == Car.OURS)
     check("manual retry re-arms guard", os.path.exists(real(HOME + "data\\full-try")))
     advance(12000); to = real("\\UH3\\Northline-logs\\Run001"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (1, 4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
+
+
+def plughide():
+    """System UI can change the waiting page without notifying the widget."""
+    global layout
+    start(); place(4); advance(9000)
+    check("waiting in fullscreen after the layout watch", now_is("layoutState", "car") == (4, 1), props)
+    if STORY == "plugclosed":
+        place(2); advance(8500)
+    closed = (0, 0, 0, 0, 0, 0, 2)
+    tile = (8, 320, 748, 576, 8, 499, 3)
+    if STORY == "plugwill":
+        emit("notifyWillSetWidgetState()")
+    if STORY in ("plughide", "plugtile", "plugwill"):
+        layout = tile if STORY == "plugtile" else closed
+    layout_reads.clear()
+    Car.connect()
+    check("phone detected", until(lambda: props["car"] == 2, 3000))
+    if STORY in ("plughide", "plugtile"):
+        check("current layout by the time the page sees the phone", props["layoutState"] == layout[-1], props)
+    if STORY == "pluglate":
+        advance(350)
+        layout = closed
+    if STORY == "plugcancel":
+        Car.unplug()
+        check("disconnect detected", until(lambda: props["car"] == 1, 2000))
+        after_unplug = len(layout_reads)
+    advance(1600)
+    if STORY == "plugclosed":
+        check("no polling of a previously closed widget", not layout_reads, layout_reads)
+    if STORY == "plugcancel":
+        check("disconnect stops extra reads", len(layout_reads) == after_unplug, layout_reads)
+    if STORY == "pluglimit":
+        check("at most six checks on existing status ticks", 1 <= len(layout_reads) <= 6, layout_reads)
+    if STORY == "plugwill":
+        check("no premature close during an unfinished layout change", props["layoutState"] == 4, props)
+        emit("notifyDidSetWidgetState()")
+    check("the waiting page follows the actual layout", props["layoutState"] == layout[-1], props)
+    check("connection alone does not take fullscreen", not full_requests, full_requests)
+    if STORY in ("plughide", "plugclosed", "pluglate", "plugcancel", "pluglimit"):
+        before = len(layout_reads)
+        advance(2200)
+        check("no continuous layout polling after connection", len(layout_reads) == before, layout_reads)
+    if STORY in ("plughide", "plugclosed", "pluglate"):
+        check("hidden page receives no video", not Decoder.made and not drawn.get("at"), drawn)
+    if STORY == "plugsteady":
+        live()
+
+
+plugtile = pluglate = plugwill = plugsteady = plugclosed = plugcancel = pluglimit = plughide
 
 
 def fullturn():

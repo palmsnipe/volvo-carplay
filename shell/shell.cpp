@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.19 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.22 on 2026-12-30. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -388,6 +388,23 @@ private:
     updatePicture();
   }
 
+  // A wired connection can change the waiting page without a widget
+  // signal after the initial layout watch. Check before notifying QML,
+  // then briefly on existing status ticks. Never reopen a hidden page.
+  int plugChecks = 0;
+  void checkPlugLayout(int link)
+  {
+    bool arrival = link == LINK_PHONE && published[0] == LINK_READY;
+    if (!arrival && !plugChecks) return;
+    if (link != LINK_PHONE || !allowed || changing || carplay_lent == 1) {
+      if (plugChecks) plugChecks = 0;
+      return;
+    }
+    if (arrival) plugChecks = 5;                       // five more status ticks, normally one second
+    else --plugChecks;
+    if (arrival || !ticks) applyLayout();              // during follow-up the normal watch can cover this
+  }
+
   void onBeat()
   {
     if (!firstReported && frameCount()) {
@@ -400,6 +417,8 @@ private:
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
     if (beat && beats++ % 20) return;
+    int link = carplay_link;
+    checkPlugLayout(link);
     resumeAfterCamera();
     checkPictureNotice();
     bench_tick(allowed && shown && last.layoutState == 4);
@@ -419,7 +438,7 @@ private:
         rateAt = now;
       }
     }
-    publish(0, "car", carplay_link); publish(1, "size", carplay_size); set("live", carplay_live);
+    publish(0, "car", link); publish(1, "size", carplay_size); set("live", carplay_live);
     publish(2, "dim", dim_state); publish(3, "dimRate", dim_rate); publish(4, "dimChip", dim_chip); publish(5, "route", carplay_route);
   }
 

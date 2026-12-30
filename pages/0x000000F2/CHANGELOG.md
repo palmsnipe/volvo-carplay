@@ -1,3 +1,9 @@
+## 0.4.22
+
+- When a phone connects after a long wait, Northline checks whether Sensus has moved the app to a tile or closed it. If closed, open it again manually.
+- Audio priority remains 0. Choose 0.4.19 in Versions for priority 1.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.21
 
 - Lifting a finger after leaving fullscreen no longer counts as a new tap on the Home tile. Tap the tile again to expand.
