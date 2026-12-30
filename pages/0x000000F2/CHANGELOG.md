@@ -1,3 +1,9 @@
+## 0.4.18
+
+- Keep a long swipe from the Sensus top bar from scrolling CarPlay.
+- Reuse video buffers when the decoder catches up.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.17
 
 - Ignore an unintended swipe when two fingers overlap. Northline still uses single-finger input.

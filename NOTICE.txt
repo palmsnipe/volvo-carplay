@@ -154,3 +154,8 @@ Touch history checks and overlapping contact handling informed by nis057489.
 Adapted ARM regression scenarios from Sensus CarPlay Core, GPL-2.0-only.
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/d4264ae20e86be9ef55ff6bac685f3971785df30
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/0cf1c57cd7ec218a29d6ed2b352d2d022ef796c5
+
+Northline 0.4.18, 2026-12-30. Changes by palmsnipe.
+Long edge drag filtering and decoder queue reuse for IHU 3.2, informed by
+dkholode's tests and fixes for mazzarin's Mjolnir on IHU 3.0.
+https://github.com/mazzarin/sensus-apps/pull/1

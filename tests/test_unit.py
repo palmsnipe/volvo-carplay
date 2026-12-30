@@ -26,6 +26,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
+STORIES.extend(("edgehold", "edgehold_new", "edgewrap", "queueidle", "queueidle_new"))
 STORIES.extend(("idlelist", "idlelist_new", "idlechange", "overlap", "overlap_new", "overlapshort", "idlecamerahome", "idlecamerahome_new"))
 STORIES.extend(("exitbusy", "exitbusy_new", "usbphone", "usbphone_new", "usbinterrupt", "usbunknown", "usbstale", "usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
 STORIES.extend(("copying", "copydirect", "longline", "mapreport", "maphidden", "maphandles", "mapkill", "mapleft", "mapend", "ringlater"))
@@ -2233,6 +2234,38 @@ def overlap():
 
 
 overlapshort = overlap
+
+
+def queueidle():
+    """A decoder that keeps up should not allocate every queue slot."""
+    connected(); live()
+    held, frames = sum(sizes.values()), len(Car.sent)
+    advance(2400)
+    growth = sum(sizes.values()) - held
+    print("       additional held bytes", growth, "over", len(Car.sent) - frames, "frames")
+    check("steady playback reuses the empty queue", len(Car.sent) - frames > 120 and growth < 256 * 1024, growth)
+    check("picture and touch remain live", props["live"] == 2 and tap())
+
+
+def edgehold():
+    """A long drag from the top bar outlives the receiver's 60 retained points."""
+    connected(); live(); advance(500)
+    path = [(330, 24 + 4 * i) for i in range(155)]
+    Car.touch(3, *path); advance(1620)
+    check("leaving the top bar never starts a map drag", not Car.fingers and not Car.touches, len(Car.touches))
+    if STORY == "edgewrap":
+        advance(65536)
+        check("retained edge drag stays ignored through timestamp rollover", not Car.fingers)
+    # Same contact number, with its first point inside the picture.
+    inside = [(230 + 5 * i, 380) for i in range(85)]
+    Car.touch(3, *inside); advance(940)
+    check("a fresh map swipe still arrives once, from its first point",
+          Car.fingers == [3] and Car.touches == [(int(i < 84), x - 10, y - 56)
+                                                 for i, (x, y) in enumerate(inside)], len(Car.touches))
+    check("the next tap works", tap())
+
+
+edgewrap = edgehold
 
 
 def swipes():

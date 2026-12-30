@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.17 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.18 on 2026-12-30. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -1223,6 +1223,8 @@ static DWORD fingers(void *unused)
   int (*name_finger)(BYTE, const u32 *, u32) = 0;
   int named = 0, mode = PLACE_NONE;
   u32 before = 0, named_at = 0, overlap = 0;
+  u32 edge_finger = 0, edge_time = 0;
+  int edge = 0;
   (void)unused;
   touch_stack(4);
   for (;; Sleep(carplay_live == LIVE_YES ? 8 : 200)) {
@@ -1234,10 +1236,10 @@ static DWORD fingers(void *unused)
     }
     u32 press = __atomic_load_n(&pending_press, __ATOMIC_ACQUIRE);
     if (__atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE)) {
-      mode = PLACE_NONE; overlap = 0; consume_press(press); continue;
+      mode = PLACE_NONE; edge = overlap = 0; consume_press(press); continue;
     }
-    if (full != mode) { overlap = 0; mode = full; consume_press(press); press = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
-    if (carplay_live != LIVE_YES || !name_finger) { overlap = 0; consume_press(press); continue; }
+    if (full != mode) { edge = overlap = 0; mode = full; consume_press(press); press = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
+    if (carplay_live != LIVE_YES || !name_finger) { edge = overlap = 0; consume_press(press); continue; }
     if (full != PLACE_FULL) { consume_press(press); continue; }      /* in the tile a tap is for the page, and a swipe for the unit */
     if (press && (u16)(GetTickCount() - press) > 400) { consume_press(press); continue; }
     thread = word(is.input + 8);
@@ -1277,11 +1279,25 @@ static DWORD fingers(void *unused)
     if (from >= 0 && (int)(now - whole(t[from].time)) > 1500) from = -1;      /* an old one, that was not for the picture */
     int swipe = 0;
     if (from >= 0 && press && !matches_press(press, &t[from])) continue;
-    if (from >= 0 && !press && now - named_at > 100) {       /* until then DiPO.exe may still have what was just passed on */
+    if (from >= 0 && !press) {
       const touch *f = &t[from];
+      /* The unit records points outside the picture as releases at its
+       * corner. Keep the origin while the same contact still overlaps
+       * the 60-sample history, even after that marker has rolled out.
+       * Compare raw times so an unchanged list stays ignored on wrap. */
+      if (from > 0) {
+        edge = !f[-1].down && f[-1].x == (u32)carplay_x && f[-1].y == (u32)carplay_y &&
+               (u16)(f->time - f[-1].time) < 60;
+      } else if (edge && (edge_finger != f->finger || (u16)(edge_time - f->time) > 1500)) {
+        edge = 0;
+      }
+      if (edge) {
+        edge_finger = f->finger;
+        edge_time = t[n - 1].time;
+        continue;
+      }
+      if (now - named_at <= 100) continue;  /* the previous press may still be in flight */
       for (i = from + 1; i < n; i++) if (t[i].down && apart(t[i].x, f->x) + apart(t[i].y, f->y) > 24) swipe = 1;
-      /* what is outside the picture is kept as "up, in its corner": this one came in from there */
-      if (from && !f[-1].down && f[-1].x == (u32)carplay_x && f[-1].y == (u32)carplay_y && whole(f->time) - whole(f[-1].time) < 60) swipe = 0;
     }
     if (from < 0 || (!press && !swipe)) continue;
     /* The factory interface selects every retained sample of this finger
@@ -1293,7 +1309,7 @@ static DWORD fingers(void *unused)
     if (full != PLACE_FULL || carplay_live != LIVE_YES ||
         __atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE) ||
         press != __atomic_load_n(&pending_press, __ATOMIC_ACQUIRE) || !consume_press(press)) continue;
-    before = whole(t[n - 1].time); named_at = now; named = 1;
+    edge = 0; before = whole(t[n - 1].time); named_at = now; named = 1;
     /* shortcut: of a touch during which the 16 bits begin anew, what came after that and before this call is left out; matters once in thousands */
     int e = name_finger(1, &t[from].finger, t[from].time);
     LOGD("[touch] delivered %d, %d kept%s", e, n, swipe ? ", swipe" : "");
