@@ -26,6 +26,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
+STORIES.extend(("idlelist", "idlelist_new", "idlechange", "overlap", "overlap_new", "overlapshort", "idlecamerahome", "idlecamerahome_new"))
 STORIES.extend(("exitbusy", "exitbusy_new", "usbphone", "usbphone_new", "usbinterrupt", "usbunknown", "usbstale", "usbretry", "callreturn", "eglfirst", "benchmark", "benchpartial"))
 STORIES.extend(("copying", "copydirect", "longline", "mapreport", "maphidden", "maphandles", "mapkill", "mapleft", "mapend", "ringlater"))
 STORIES.extend(("nextphone", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapstale"))
@@ -464,6 +465,8 @@ def on_call(_uc, at, _size, _):
     elif n == "ReadProcessMemory":
         a, size = arg(1), arg(3)
         assert files[arg(0)] == "DiPO.exe"
+        if STORY in ("idlelist", "idlechange") and Car.LIST <= a < Car.LIST + 2000:
+            Car.reads.append(size)
         if Car.status_unavailable and a == Car.STATUS:
             Car.status_failures += 1
             w32(arg(4), 0)
@@ -2165,6 +2168,71 @@ def clock():
     check("taps arrive at any time, though the unit's touch times begin anew every 65.5 seconds", all(got), got)
     place(3); advance(1500); place(4); until(lambda: props["live"] == 2, 5000); advance(100); check("and after the home screen", tap())
     Car.unplug(); advance(1500); Car.connect(); advance(1500); press(2, 1); until(lambda: props["live"] == 2, 5000); check("and after the iPhone was unplugged", tap())
+
+
+# Inspired by nis057489 Core oldtouches and otherleft. Count only sample data.
+def idlelist():
+    Car.reads = []
+    connected(); live(); advance(500)
+    Car.touch(7, *[(5, y) for y in range(70)])
+    advance(3000)
+    check("full history retained", Car.get(Car.THREAD + 0x10C) == Car.LIST + 1200)
+    Car.reads.clear(); advance(1000)
+    print("       history bytes in one idle second", sum(Car.reads), "reads", len(Car.reads))
+    check("one small sample per idle poll", 110 <= len(Car.reads) <= 130 and max(Car.reads) <= 20)
+    check("nothing replayed", not Car.fingers)
+    if STORY == "idlechange":
+        # Replacement at the same length, including preceding data needed
+        # for the factory timestamp check. Do not trust the old contents.
+        Car.touch(4, (225, 335), (225, 335)); advance(20)
+        press(3, 335 * 1024 + 225); advance(300)
+        check("short tap after idle", Car.fingers == [4] and Car.touches == [(1, 215, 279), (0, 215, 279)], Car.touches)
+    else:
+        way = [(500 - 10 * i, 500) for i in range(30)]
+        Car.touch(4, *way); advance(700)
+        check("full history still sees an unannounced swipe from its first point",
+              Car.touches == [(int(i < 29), x - 10, y - 56) for i, (x, y) in enumerate(way)], Car.touches)
+    check("ordinary tap afterwards", tap())
+
+
+idlechange = idlelist
+
+
+def idlecamerahome():
+    Car.reads = []
+    camera_live()
+    Car.touch(7, *[(5, 10)] * 65); advance(2600)
+    Car.menu(0); advance(1100); place(3)
+    Car.touch(2, (200, 500), (300, 500), (400, 500))
+    press(3, 500 * 1024 + 200); advance(80)
+    check("Home and touch during camera never take the screen", not full_requests and not Car.fingers and not Car.stream)
+    decoded = Decoder.made
+    Car.menu(6); advance(3500)
+    check("one request only after the menu returns and new video arrives",
+          len(full_requests) == 1 and full_requests[0]["status"] == 6 and full_requests[0]["decoded"] > decoded,
+          full_requests)
+    place(4); advance(500)
+    check("no camera input replay on grant", not Car.fingers and not Car.touches)
+    check("new tap after the grant", tap())
+
+
+def overlap():
+    connected(); live(); advance(500)
+    Car.touch(1, *[(300, 400)] * 20); advance(3); press(3, 400 * 1024 + 300)
+    advance(40)
+    Car.touch(2, *[(500 - 6 * i, 600) for i in range(10 if STORY == "overlapshort" else 60)])
+    advance(950)
+    check("second contact never becomes a standalone swipe",
+          Car.fingers == [1] and Car.touches == [(1, 290, 344)] * 19 + [(0, 290, 344)], (Car.fingers, len(Car.touches)))
+    Car.touches.clear()
+    way = [(400, 700 - i * 10) for i in range(25)]
+    Car.touch(2, *way); advance(550)
+    check("same finger number can start a new swipe",
+          Car.touches == [(int(i < 24), x - 10, y - 56) for i, (x, y) in enumerate(way)], Car.touches)
+    check("following tap still works", tap())
+
+
+overlapshort = overlap
 
 
 def swipes():

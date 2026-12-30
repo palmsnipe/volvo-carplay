@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.16 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.17 on 2026-12-30. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -1222,7 +1222,7 @@ static DWORD fingers(void *unused)
   static touch t[64];
   int (*name_finger)(BYTE, const u32 *, u32) = 0;
   int named = 0, mode = PLACE_NONE;
-  u32 before = 0, named_at = 0;
+  u32 before = 0, named_at = 0, overlap = 0;
   (void)unused;
   touch_stack(4);
   for (;; Sleep(carplay_live == LIVE_YES ? 8 : 200)) {
@@ -1234,18 +1234,43 @@ static DWORD fingers(void *unused)
     }
     u32 press = __atomic_load_n(&pending_press, __ATOMIC_ACQUIRE);
     if (__atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE)) {
-      mode = PLACE_NONE; consume_press(press); continue;
+      mode = PLACE_NONE; overlap = 0; consume_press(press); continue;
     }
-    if (full != mode) { mode = full; consume_press(press); press = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
-    if (carplay_live != LIVE_YES || !name_finger) { consume_press(press); continue; }
+    if (full != mode) { overlap = 0; mode = full; consume_press(press); press = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
+    if (carplay_live != LIVE_YES || !name_finger) { overlap = 0; consume_press(press); continue; }
     if (full != PLACE_FULL) { consume_press(press); continue; }      /* in the tile a tap is for the page, and a swipe for the unit */
     if (press && (u16)(GetTickCount() - press) > 400) { consume_press(press); continue; }
     thread = word(is.input + 8);
-    if (thread && peek(thread + 0x100, k, 16) && !k[0]) {
-      n = (int)(k[3] - k[2]) / (int)sizeof(touch);
-      if (n < 1 || n > 64 || !peek(k[2], t, (u32)n * sizeof(touch))) n = 0;
+    if (!thread || !peek(thread + 0x100, k, sizeof k)) continue;
+    u32 bytes = k[3] - k[2];
+    if (!k[2] || k[3] <= k[2] || bytes > sizeof t || bytes % sizeof(touch)) {
+      if (k[0]) consume_press(press);
+      continue;
     }
-    if (k[0]) { consume_press(press); continue; } /* one is being passed on, and all further ones of that number */
+    /* A trailing finger from a shared gesture is not a new swipe. Remember
+     * only its number while held. Fence off completed overlaps too. */
+    if (k[0] || overlap || (!press && bytes > 4 * sizeof(touch))) {
+      touch last;
+      if (!peek(k[3] - sizeof last, &last, sizeof last)) {
+        if (k[0]) consume_press(press);
+        continue;
+      }
+      /* Match whole() across the 16-bit rollover, allowing samples
+       * stamped just after this poll started. */
+      int age = (int)(u16)(now + 1000 - last.time) - 1000;
+      if (k[0] || (overlap && last.finger == overlap && age < 300)) {
+        before = now | 1;
+        overlap = last.down && last.finger != k[0] && age < 300 ? last.finger : 0;
+        consume_press(press);
+        continue;
+      }
+      overlap = 0;
+      /* The newest point is already too old for an unannounced swipe.
+       * Never reuse cached samples for dispatch, even at constant length. */
+      if (!press && age > 1500) continue;
+    }
+    n = (int)(bytes / sizeof(touch));
+    if (!peek(k[2], t, bytes)) continue;
     for (i = n - 1; i >= 0 && t[i].finger == t[n - 1].finger && (!before || (int)(whole(t[i].time) - before) > 0); i--) {
       if (t[i].down) from = i; else if (from >= 0) break;      /* the touch before, of the same number */
     }

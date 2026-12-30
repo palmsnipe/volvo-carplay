@@ -1,6 +1,14 @@
-# Northline 0.4.16 integration notes
+# Northline 0.4.17 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.17 · Touch input
+
+[nis057489’s touch history change](https://github.com/nis057489/Sensus-CarPlay-Core/commit/d4264ae20e86be9ef55ff6bac685f3971785df30) inspired an idle check. With more than four samples and no pending press, Northline checks the last timestamp first. If it is older than the existing 1.5 second gesture window, the worker skips the full read. A possible swipe or tap still uses a fresh snapshot, even if the list length is unchanged. During active input this can cost an extra read. With 60 retained samples, the ARM tests counted 125 reads of 20 bytes each in one idle second, down from 125 reads of 1,200 bytes. These figures count only touch sample payloads.
+
+[Core’s gesture work](https://github.com/nis057489/Sensus-CarPlay-Core/commit/0cf1c57cd7ec218a29d6ed2b352d2d022ef796c5) also exposed a single-finger problem. The old executable forwarded a second, unintended swipe in both release orders. Northline now ignores the observed overlapping contact through release and accepts a later swipe with the same finger number. An overlap that falls entirely between polls can go undetected. We left two-finger zoom and navigation gestures out because the upstream testing build lacks vehicle validation.
+
+The [Home and camera report](https://github.com/Zephyre195/lysviewv2.0/issues/14) describes Lysview 2.1.0. Our two ARM profiles simulate a Home transition with a full touch history and motion under the camera. In those tests Northline sent no touches or fullscreen request during the camera and replayed no contact after it. Northline still requested fullscreen once after the menu returned and a fresh picture arrived. The app cannot always distinguish a deliberate Home action from the system moving it into the tile. The cause of the reported reboot remains unknown. Keep testing on the bench.
 
 ## 0.4.16 · USB export and shutdown
 
@@ -169,7 +177,7 @@ The first Homebrew catalog distributes the [0.4.0 source build](https://github.c
 * **Driver map.** The phone, factory player, navigation configuration and display must all cooperate. The app requests a separate 640 × 384 picture. Sensus must already show the map layer. [Lysview owner reports](https://github.com/Zephyre195/lysviewv2.0/issues/4) concern a different version. Whether a particular phone shows the map and turn card, and how long it stays stable, needs a parked test.
 * **Returning to factory CarPlay.** The original page can stay blank or keep the wrong size. [Handoff changes](https://github.com/alew3/Sensus-CarPlay-Core/pull/17) remain experimental. Do not switch players repeatedly. Stop the trial if the camera, audio or either display misbehaves.
 * **Repeated launches.** [Allocation reuse](https://github.com/alew3/Sensus-CarPlay-Core/pull/11) is still under review. Northline does not persist a process address for reuse between launches. Repeated app restarts can therefore consume additional memory in the factory process until the unit restarts.
-* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.16 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
+* **Hardware.** Call audio, microphone, steering controls, camera priority, actual map visibility, long trips, wake from sleep, real frame rate and touch latency have no Northline 0.4.17 vehicle validation. There is no HUD projection, native wireless receiver or Android Auto mode.
 
 ## Reading a parked test
 

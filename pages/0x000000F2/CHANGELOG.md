@@ -1,3 +1,9 @@
+## 0.4.17
+
+- Ignore an unintended swipe when two fingers overlap. Northline still uses single-finger input.
+- Reduce touch history reads when idle.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.16
 
 - Pause USB exports while a phone connects or the receiver state is unknown. Use the phone and log stick separately.

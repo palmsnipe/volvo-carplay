@@ -148,3 +148,9 @@ Sensus CarPlay Core changes, GPL-2.0-only.
 https://github.com/alew3/Sensus-CarPlay-Core/pull/30
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/b70a488833dbf84eba624b65b402306b3997c72b
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/34eaa6a7f47b06b625193ad6dff3514ae2bda618
+
+Northline 0.4.17, 2026-12-30. Changes by palmsnipe.
+Touch history checks and overlapping contact handling informed by nis057489.
+Adapted ARM regression scenarios from Sensus CarPlay Core, GPL-2.0-only.
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/d4264ae20e86be9ef55ff6bac685f3971785df30
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/0cf1c57cd7ec218a29d6ed2b352d2d022ef796c5

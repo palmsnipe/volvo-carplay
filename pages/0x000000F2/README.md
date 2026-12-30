@@ -1,6 +1,6 @@
 # Northline
 
-**Bench testing only. Postpone in-car testing.** A 2019 XC40 owner running Lysview 0.1.0 reported a head-unit reboot and later loss of engine and instrument display operation following repeated Park Assist alerts. The cause remains unknown. Northline uses related code.
+**Bench testing only. Postpone in-car testing.** A 2019 XC40 owner running Lysview 0.1.0 reported a head-unit reboot and later loss of engine and instrument display operation following repeated Park Assist alerts. An XC60 owner using Lysview 2.1.0 reported reboots around Home and camera dismissal on IHU 3.2. Both causes remain unknown. Northline uses related code.
 
 ## Wired CarPlay for Sensus IHU 3.2
 
