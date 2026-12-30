@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.28",
-      "versionCode": 32,
-      "summary": "Bench testing only. Northline stops writing after one USB log snapshot. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.29",
+      "versionCode": 33,
+      "summary": "Bench testing only. Pause driver map requests during camera and call interruptions. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.28.zip",
-      "size": 432662,
-      "sha256": "1236a13e8fecc508d6bbab240d49928f16ccad8af73df2e1ce970688697cfb04",
+      "url": "packages/0x000000F2-0.4.29.zip",
+      "size": 432740,
+      "sha256": "bb09a295092df216933af47f86157b12cc98db2e66f6a8f52774283d99245cbf",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.28",
+          "versionCode": 32,
+          "url": "packages/0x000000F2-0.4.28.zip",
+          "size": 432662,
+          "sha256": "1236a13e8fecc508d6bbab240d49928f16ccad8af73df2e1ce970688697cfb04",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.27",
           "versionCode": 31,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.17.zip",
           "size": 429047,
           "sha256": "b8f34a42ff8d002ca9d27b2228fa66c2082047feb454656c6b932abdbe2805e0",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.16",
-          "versionCode": 20,
-          "url": "packages/0x000000F2-0.4.16.zip",
-          "size": 428808,
-          "sha256": "f4be16d8d7f2d4ca52d4af5451edc5524408cc4009c1cdb701b6c9a3a9d9b194",
           "ihu": [
             "3.2"
           ]

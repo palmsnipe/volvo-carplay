@@ -1052,7 +1052,11 @@ static DWORD worker(void *unused)
       observe_menu(now);
       is.status = observed;
     }
-    map_beat(now, (int)is.session);
+    /* The worker sees a system view before lend() runs. Keep the map
+     * quiet from that first observation through the return interval. */
+    int system_view = is.status == SAID_CAMERA || is.status == SAID_CALL ||
+                      is.status == SAID_POPUP || is.status == SAID_OFF;
+    map_beat(now, (int)is.session, system_view || carplay_lent);
     // The first connection can precede the shared video queue (alew3 #5).
     static u32 opened_at, attempts;
     if (carplay_link != LINK_PHONE) attempts = 0;
@@ -1116,7 +1120,7 @@ static DWORD worker(void *unused)
     if (is.status >= SAID_UNKNOWN) { changed = now; continue; }
     /* Panel Drive's parking recovery, adapted for an active preview tile.
      * Do not show buffered frames or forward touches over a system surface. */
-    if (is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_POPUP || is.status == SAID_OFF) {
+    if (system_view) {
       if (!recovering || phase == OURS) {
         LOG("[return] paused for system view %u", is.status);
         recovering = 1; retried = 0;

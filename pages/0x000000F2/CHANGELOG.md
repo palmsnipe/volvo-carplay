@@ -1,3 +1,9 @@
+## 0.4.29
+
+- Pause driver map requests during a camera or call. Keep retry limits after return.
+- DIM stays off by default. Audio priority remains 0.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.28
 
 - Stop Northline USB writes after a completed log snapshot. Wait for the message to clear after removal before reinserting.

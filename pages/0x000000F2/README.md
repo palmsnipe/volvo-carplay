@@ -8,7 +8,7 @@ After six seconds in the collapsed state, Northline uses a slower timer. The vis
 
 ## Driver display
 
-With the optional map enabled, Northline checks each buffer separately when handing the display back to Sensus. It leaves a buffer alone if the car has already replaced or cleared it. DIM stays off by default. This change was tested in simulation only.
+A camera or call can interrupt a map request. Northline waits through the return interval and keeps the existing retry limits. With the optional map enabled, Northline checks each buffer separately when handing the display back to Sensus. It leaves a buffer alone if the car has already replaced or cleared it. DIM stays off by default. This change was tested in simulation only.
 
 ## Touch input
 
@@ -20,7 +20,7 @@ When closing or returning to factory CarPlay, Northline now leaves replaced, unr
 
 ## Media priority test
 
-0.4.28 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
+0.4.29 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. For the baseline, choose 0.4.19 in Versions, which restores priority 1.
 
 ## Wired CarPlay for Sensus IHU 3.2
 

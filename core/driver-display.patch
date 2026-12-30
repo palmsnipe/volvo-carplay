@@ -153,9 +153,11 @@
 
 --- a/internal.h
 +++ b/internal.h
-@@ -30,5 +30,7 @@
+@@ -29,6 +29,8 @@
+
  /* ---- map.c ---- */
- void map_beat(u32 now, int session);                   /* on carplay.c's thread */
+-void map_beat(u32 now, int session);                   /* on carplay.c's thread */
++void map_beat(u32 now, int session, int paused);       /* on carplay.c's thread */
 +void map_leave(void);                                  /* the app ends: no further iPhone is asked for a map */
  void map_gone(void);
 +void map_end(void);                                    /* the app ends */
@@ -213,7 +215,36 @@
 +  if (!(p->clock = (u32)dll_function(core, "GetTickCount"))) return DIM_CLOSED;
    u32 at = (u32)get(dipo, 0, all, 0x3000, 0x40);       /* MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE */
    if (!at) { LOGE("[map] no memory in DiPO.exe, error %u", GetLastError()); return DIM_CLOSED; }
-@@ -235,4 +247,12 @@
+@@ -136,16 +148,24 @@
+   map_asking(0);
+ }
+-static void ask_for_key(u32 now, int session)
++static void ask_for_key(u32 now, int session, int paused)
+ {
+   static const u32 yes = 1;
+-  static int live_was;
++  static int live_was, interrupted;
+   int live = carplay_live, ended = live_was == LIVE_YES && live != LIVE_YES;
+   live_was = live;
+   if (!wants_key || !stream_now() || over || slow > 1) return;
+-  if (asks && ended) { no_asking = 1; asked_enough("CarPlay's picture ended after it was asked for"); return; }
+-  if (asks && now - asked_at >= ASK_EVERY - 500 && live == LIVE_YES && carplay_keys() != keys_then) { no_asking = 1; asked_enough("the iPhone sent a picture of the middle screen instead"); return; }
++  /* A camera or call can stop the center picture and restart it with a
++   * keyframe. Neither event answers an outstanding map request. Keep
++   * both request limits and the original spacing across interruptions. */
++  if (paused) {
++    if (asks && !interrupted) { interrupted = 1; map_asking(0); }
++    return;
++  }
++  if (asks && !interrupted && ended) { no_asking = 1; asked_enough("CarPlay's picture ended after it was asked for"); return; }
++  if (asks && !interrupted && now - asked_at >= ASK_EVERY - 500 && live == LIVE_YES && carplay_keys() != keys_then) { no_asking = 1; asked_enough("the iPhone sent a picture of the middle screen instead"); return; }
+   if (asks && now - asked_at < ASK_EVERY) return;
+   if (no_asking || asks >= MOST_ASKS || asks_all >= MOST_ASKS_ALL) { asked_enough(no_asking ? "asking did harm before" : "no whole picture came"); return; }
+   if (session != 4 || live == LIVE_ASKED || now - began_at < 1000) return;      /* not while anything connects */
++  interrupted = 0;
+   keys_then = carplay_keys(); asked_at = now; asks++; asks_all++;
+   map_asking(1);
+@@ -235,4 +255,12 @@
  static int stream, active, told, lost;                 /* the iPhone sends; `on` has reached DiPO.exe; the rate it was told, -1: none; it was unplugged while it sent */
  static int stream_now(void) { return stream; }
 +static int here(u32 yes)                               /* a sign of life, without which no iPhone is told of the second screen: see heard() in inside.c */
@@ -226,21 +257,26 @@
 +void map_leave(void) { if (there) here(0); }
  static int tell(u32 want)                              /* what the next iPhone is to be told */
  {
-@@ -240,5 +260,5 @@
+@@ -240,5 +268,5 @@
    char url[sizeof ((inside *)0)->url] = { 0 };
    fmt(url, sizeof url, "%s", URL);
 -  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && dipo_poke(AT(on), &want, 4);
 +  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && here(want);
  }
 
-@@ -288,4 +308,6 @@
+@@ -284,8 +312,10 @@
+ }
+
+-void map_beat(u32 now, int session)                    /* session: 3, 4: an iPhone is connected with CarPlay */
++void map_beat(u32 now, int session, int paused)        /* session: 3, 4: an iPhone is connected with CarPlay */
+ {
    static u32 looked, taken, drawn_at, tries_at, held, since, attached;
    static int tries, phone_was;
 +  static u32 looked_back;
 +  if (look_back && now - looked_back >= 1000) { looked_back = now; look_back = !display_left(); }
    if (changed) {
      changed = 0; tries = 0; slow = slow > 1 ? slow : 0; strikes = 0;
-@@ -313,8 +335,10 @@
+@@ -313,8 +343,10 @@
    if (!active) {
      if (!dipo_peek(AT(infos), &is, sizeof is) || !tell(1)) { map_gone(); return; }
 -    was = is; active = 1; since = now; lost = 0;
@@ -253,7 +289,12 @@
 +  if (now - here_at >= 1000) { here_at = now; here(1); }
    int phone = session == 3 || session == 4;
    if (phone_was && !phone) {                           /* a pulled cable does not end the stream inside: it waits on */
-@@ -353,4 +377,7 @@
+@@ -349,8 +381,11 @@
+   look_at_middle(now);
+   if (stream && slow < 2 && now - taken >= 8) { taken = now; take(now); }
+-  ask_for_key(now, session);
++  ask_for_key(now, session, paused);
+ }
 
  void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
 +/* An orderly end: the unit did not go down, so no mark may tell the next start that it did. The map's decoder takes its own away as it closes, and
@@ -261,7 +302,7 @@
 +void map_end(void) { stop(); map_trying(0); map_asking(0); }
  void dim_map(int rate)
  {
-@@ -360,3 +387,3 @@
+@@ -360,3 +395,3 @@
  }
  void dim_way(int chip) { dim_chip = chip != 0; keep_mark(L"map-chip", dim_chip); }      /* from the next connection on: another decoder would need a whole picture */
 -void map_was_on(int rate) { no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }

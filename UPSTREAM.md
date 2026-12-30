@@ -1,6 +1,14 @@
-# Northline 0.4.28 integration notes
+# Northline 0.4.29 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.29 · Interrupted map requests
+
+[ppftt’s mapback experiment](https://github.com/ppftt/carplay-test/commit/136f3d9946) prompted the `mapwaiting` regression. In the 0.4.28 ARM build the camera stopped the center picture while the driver map was waiting for a keyframe. Northline counted that as a failed response and gave up on the map. An interruption could also cause the first new center frame to be mistaken for an answer to the earlier request.
+
+Northline stops judging the outstanding request when the car takes the screen. It keeps the request count, spacing and session limits. The next request waits until the system view and the existing three-second return interval have ended. A wrong-screen response to that new request still stops further requests. We left the center-screen fallback, startup guard and single fullscreen return unchanged. We did not adopt automatic map restarts or repeated fullscreen requests.
+
+Eight ARM tests cover a camera, call, dark screen, camera followed by a call, pending request, unplug, exhausted retry budget and a wrong reply after return. The results concern simulated map recovery only. They cannot establish the cause of a vehicle freeze or verify the physical camera.
 
 ## 0.4.28 · USB log snapshots
 

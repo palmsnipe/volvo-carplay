@@ -205,3 +205,8 @@ Independent USB snapshot and status changes prompted by daifuku-labs
 and samazak in Homebrew issue #66 and pull request #67.
 https://github.com/aaayd/SPAppstore/issues/66
 https://github.com/aaayd/SPAppstore/pull/67
+
+Northline 0.4.29, 2026-12-30. Changes by palmsnipe.
+Independent handling of interrupted driver map requests, informed by
+ppftt's mapback experiment for CarPlay Full.
+https://github.com/ppftt/carplay-test/commit/136f3d9946

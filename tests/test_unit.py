@@ -29,6 +29,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
                 "camerasilentlayout", "camerachanging", "camerasecond"))
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
+STORIES.extend(("mappark", "mapcall", "mapdark", "mapchain", "mapwaiting", "mapexit", "mapbudget", "mapbadreply"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
 STORIES.extend(("edgehold", "edgehold_new", "edgewrap", "queueidle", "queueidle_new"))
 STORIES.extend(("idlelist", "idlelist_new", "idlechange", "overlap", "overlap_new", "overlapshort", "idlecamerahome", "idlecamerahome_new"))
@@ -3470,6 +3471,54 @@ def lost_one(answers):
 def asked_for(): return [c for c in Dim.commands if c["type"] == "forceKeyFrame"]
 
 
+def map_pause(word, waiting=False, follow=False, unplug=False):
+    map_on(60); advance(1200); live()
+    check("both displays ready", until(lambda: props["dim"] == 5, 3000), props)
+    advance(1500); Dim.answers = "nothing"
+    if waiting:
+        lose()
+        check("one unanswered map request before parking", until(lambda: len(asked_for()) == 1, 1000), Dim.commands)
+    Car.menu(word); advance(500)
+    check("the car owns the screen", props["lent"] == 1, props)
+    if not waiting: lose()
+    advance(2400)
+    if follow: Car.menu(1)
+    advance(4900)
+    check("no extra map request while the car owns the screen", len(asked_for()) == int(waiting), asked_for())
+    check("no fullscreen request during the interruption", not full_requests, full_requests)
+    if unplug:
+        Dim.alive = False; Car.unplug(); advance(5000)
+        check("no pending request survives an unplug", not asked_for() and not full_requests, (asked_for(), full_requests))
+        return
+    Dim.answers = "map"; Car.menu(6); advance(2200)
+    check("no request during the return interval", len(asked_for()) == int(waiting), asked_for())
+    check("one request after return restores the map", until(lambda: props["dim"] == 5 and props["live"] == 2, 4000)
+          and len(asked_for()) == int(waiting) + 1, (props, asked_for(), the_log()[-450:]))
+    advance(3000)
+    check("no repeat or false wrong-screen warning", len(asked_for()) == int(waiting) + 1 and "of the middle screen instead" not in the_log(), asked_for())
+
+
+def mappark(): map_pause(0)
+def mapcall(): map_pause(1)
+def mapdark(): map_pause(4)
+def mapchain(): map_pause(0, follow=True)
+def mapwaiting(): map_pause(0, waiting=True)
+def mapexit(): map_pause(0, unplug=True)
+
+
+def map_after_pause(answer, count, cause):
+    lost_one("nothing")
+    check("a request was outstanding", until(lambda: len(asked_for()) == 1, 500), asked_for())
+    Car.menu(0); advance(3200)
+    Dim.answers = answer; Car.menu(6); advance(13000)
+    check("normal limits still apply after the camera", len(asked_for()) == count and cause in the_log()
+          and props["dim"] == 2 and props["live"] == 2, (props, asked_for(), the_log()[-600:]))
+
+
+def mapbudget(): map_after_pause("nothing", 3, "no whole picture came")
+def mapbadreply(): map_after_pause("middle", 2, "of the middle screen instead")
+
+
 def mapback():
     lost_one("map")
     check("the map comes back, without a new connection", until(lambda: props["dim"] == 5, 4000) and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), props)
@@ -3768,5 +3817,5 @@ if STORY == "ringlater":
     check("only the initial queue lookup missed", len(errors) == 1 and "there is no shared memory DIPOQUEUEMEM" in errors[0], errors)
     errors = []
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused") or CASE == "map_new" or not errors, errors)
+check("no errors in the log but those expected", STORY in ("mapbudget", "mapbadreply", "mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)
