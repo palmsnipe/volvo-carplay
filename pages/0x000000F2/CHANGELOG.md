@@ -1,3 +1,9 @@
+## 0.4.25
+
+- Keep taps and swipes working when another infrared channel sends repeated corner releases.
+- Keep audio priority 0, camera and call priority and optional DIM unchanged.
+- Bench testing only. The Park Assist and camera reports remain unresolved.
+
 ## 0.4.24
 
 - Restore only matching fullscreen dimensions when closing or handing back to factory CarPlay. Leave existing factory sizes alone.

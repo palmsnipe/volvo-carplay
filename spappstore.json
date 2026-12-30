@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.24",
-      "versionCode": 28,
-      "summary": "Bench testing only. Checks display sizes before restoring them on IHU 3.2. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
+      "version": "0.4.25",
+      "versionCode": 29,
+      "summary": "Bench testing only. Filters infrared bezel interference on IHU 3.2. Priority 0 may interrupt FM. Choose 0.4.19 for priority 1. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.24.zip",
-      "size": 431505,
-      "sha256": "73c0b417ac86ca4280e0354ca0592c4f7deeadbf031c30165fd761d9dcea9988",
+      "url": "packages/0x000000F2-0.4.25.zip",
+      "size": 431962,
+      "sha256": "7aef327933681585064f0ccea785bda84e3d9f7c071b5c104429c374be519f75",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.24",
+          "versionCode": 28,
+          "url": "packages/0x000000F2-0.4.24.zip",
+          "size": 431505,
+          "sha256": "73c0b417ac86ca4280e0354ca0592c4f7deeadbf031c30165fd761d9dcea9988",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.23",
           "versionCode": 27,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.13.zip",
           "size": 428047,
           "sha256": "21baa72333974ab8d885401e465d159b5287b496598fa8a17eff4d6f2caac667",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.12",
-          "versionCode": 16,
-          "url": "packages/0x000000F2-0.4.12.zip",
-          "size": 427990,
-          "sha256": "31cc30b245fc94cbc7fac7c2c95ee7d4660fa198aedd33358fcde8c94740a141",
           "ihu": [
             "3.2"
           ]

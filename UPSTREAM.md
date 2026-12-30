@@ -1,6 +1,16 @@
-# Northline 0.4.24 integration notes
+# Northline 0.4.25 integration notes
 
 Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.25 · Infrared touch interference
+
+[sanchoo1’s report](https://github.com/sanchoo1/Sensus-CarPlay-Core/commit/9b92f788f9d4d27540421eec12b7beb844a1bdd3) describes a second infrared channel continuously reporting releases at the picture origin. A 100 Hz simulated stream reproduced missed taps and swipes in 0.4.24 on both profiles.
+
+Northline filters the local sample list before identifying a gesture. It keeps the newest active contact’s own releases, every press and releases away from the corner. It also checks for a held second finger when a corner event could hide it. This can require an extra history read during contact. No finger coordinates are added to the logs. The build keeps single-finger input.
+
+Ten ARM cases cover taps, two quick taps, swipes, drags from the top bar, overlap, release-only input, mismatched presses and a camera interruption. These tests model one kind of interference. Hardware response times remain unknown.
+
+[iPlayView PR #104](https://github.com/ZsomborRajki/iPlayView/pull/104) also prompted a separate check of Home during camera dismissal. On both simulated profiles we varied the phone response after interruption from 100 to 900 ms. The simulated factory page stayed closed in all ten runs. We made no camera changes. These runs cannot rule out a reboot or distorted video on real hardware.
 
 ## 0.4.24 · Display size cleanup
 

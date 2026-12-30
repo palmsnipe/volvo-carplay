@@ -1257,6 +1257,29 @@ static int matches_press(u32 press, const touch *f)
 
 /* A touch is passed on when the page says that it was pressed. The unit does not tell the page of every swipe, so one that begins on the
  * picture is passed on without that; a tap is not, as it may be meant for something of the unit's over the picture. */
+static int corner_release(const touch *sample)
+{
+  return !sample->down && sample->x == (u32)carplay_x && sample->y == (u32)carplay_y;
+}
+
+/* A bezel channel can append a release at the picture origin on every
+ * scan. Filter the local snapshot only. Keep the newest contact's own
+ * releases (including entry from the top bar), and every other press. */
+static int without_bezel(touch *samples, int n)
+{
+  int active = n - 1;
+  while (active >= 0 && !samples[active].down) --active;
+  if (active < 0) return 0;
+  u32 finger = samples[active].finger;
+  int kept = 0;
+  for (int i = 0; i < n; ++i) {
+    if (samples[i].finger != finger && corner_release(&samples[i])) continue;
+    if (kept != i) samples[kept] = samples[i];
+    ++kept;
+  }
+  return kept;
+}
+
 static DWORD fingers(void *unused)
 {
   static touch t[64];
@@ -1297,6 +1320,13 @@ static DWORD fingers(void *unused)
         if (k[0]) consume_press(press);
         continue;
       }
+      /* A corner release can also hide a second contact that is still
+       * held when the first one lifts. Keep the overlap guard active. */
+      if ((k[0] || overlap) && corner_release(&last)) {
+        if (!peek(k[2], t, bytes)) { consume_press(press); continue; }
+        n = without_bezel(t, (int)(bytes / sizeof(touch)));
+        if (n) last = t[n - 1];
+      }
       /* Match whole() across the 16-bit rollover, allowing samples
        * stamped just after this poll started. */
       int age = (int)(u16)(now + 1000 - last.time) - 1000;
@@ -1311,8 +1341,11 @@ static DWORD fingers(void *unused)
        * Never reuse cached samples for dispatch, even at constant length. */
       if (!press && age > 1500) continue;
     }
-    n = (int)(bytes / sizeof(touch));
-    if (!peek(k[2], t, bytes)) continue;
+    if (!n) {
+      if (!peek(k[2], t, bytes)) continue;
+      n = without_bezel(t, (int)(bytes / sizeof(touch)));
+      if (!n) continue;
+    }
     for (i = n - 1; i >= 0 && t[i].finger == t[n - 1].finger && (!before || (int)(whole(t[i].time) - before) > 0); i--) {
       if (t[i].down) from = i; else if (from >= 0) break;      /* the touch before, of the same number */
     }

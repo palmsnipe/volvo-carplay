@@ -18,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime"]
+STORIES.extend(("bezel", "bezel_new", "bezelswipe", "bezelswipe_new", "bezeledge", "bezeloverlap",
+                "bezelonly", "bezelquick", "bezeloutside", "bezelcamera"))
 STORIES.extend(("rectswap", "rectswap_new", "rectthread", "rectchanged", "rectgone", "rectnormal", "rectnext", "rectsame", "rectthreadsame"))
 STORIES.extend(("plughide", "plughide_new", "plugtile", "pluglate", "plugwill", "plugsteady", "plugclosed", "plugcancel", "pluglimit"))
 STORIES.extend(("swapwait", "swapwait_new", "swaplate", "swapcancel"))
@@ -2302,6 +2304,56 @@ def queueidle():
     print("       additional held bytes", growth, "over", len(Car.sent) - frames, "frames")
     check("steady playback reuses the empty queue", len(Car.sent) - frames > 120 and growth < 256 * 1024, growth)
     check("picture and touch remain live", props["live"] == 2 and tap())
+
+
+def bezel():
+    """A separate infrared channel can report an out-of-bounds point every 10 ms."""
+    connected(); live(); advance(500)
+
+    def noisy(finger, points):
+        Car.touch(finger, *points)
+        Car.touch(4, *[(1, 1)] * len(points))    # same tick, always last, clamped by the mock
+
+    def announced(x):
+        noisy(1, [(x, 400)] * 2)
+        advance(3); press(3, 400 * 1024 + x); advance(60)
+
+    if STORY == "bezelonly":
+        Car.touch(4, *[(1, 1)] * 100); advance(20)
+        press(3, 400 * 1024 + 300); advance(1100)
+        check("corner releases alone are never taps", not Car.fingers)
+    elif STORY == "bezeloverlap":
+        noisy(1, [(300, 400)] * 20); advance(3); press(3, 400 * 1024 + 300)
+        advance(40); noisy(2, [(500 - 6 * i, 600) for i in range(60)]); advance(950)
+        check("a second held contact never turns into a swipe", Car.fingers == [1], Car.fingers)
+    elif STORY == "bezeloutside":
+        noisy(1, [(300, 400)] * 2); advance(80)
+        check("an unannounced tap is not a swipe", not Car.fingers)
+        noisy(1, [(500, 400)] * 2); advance(3); press(3, 400 * 1024 + 300); advance(550)
+        check("a press elsewhere cannot authorize the tap", not Car.fingers)
+    elif STORY == "bezelcamera":
+        Car.menu(0); advance(1300)
+        announced(300); Car.menu(6); advance(3500)
+        check("a camera touch is never replayed", not Car.fingers)
+    elif STORY == "bezeledge":
+        noisy(3, [(330, 24 + 4 * i) for i in range(155)]); advance(1620)
+        check("a swipe from the top bar stays outside even after history rolls", not Car.fingers, Car.fingers)
+    elif STORY == "bezelswipe":
+        path = [(600 - 10 * i, 500) for i in range(40)]
+        noisy(1, path); advance(800)
+        check("interleaved swipe arrives in full once", Car.fingers == [1] and
+              Car.touches == [(int(i < 39), x - 10, y - 56) for i, (x, y) in enumerate(path)], Car.touches)
+    else:
+        Car.touch(4, *[(1, 1)] * 65); advance(660)
+        xs = [300, 480] if STORY == "bezelquick" else [300]
+        for x in xs: announced(x)
+        check("only announced taps arrive, once each", Car.fingers == [1] * len(xs) and
+              Car.touches == [(d, x - 10, 344) for x in xs for d in (1, 0)], Car.touches)
+    advance(500)
+    check("the next clean tap works", tap())
+
+
+bezelswipe = bezeledge = bezeloverlap = bezelonly = bezelquick = bezeloutside = bezelcamera = bezel
 
 
 def edgehold():
