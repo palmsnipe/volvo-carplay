@@ -1,3 +1,9 @@
+## 0.4.33
+
+- Fix a missed first tap as fullscreen opens.
+- Keep camera and call priority. DIM stays off by default and audio priority remains 0.
+- Bench testing only. Camera and Park Assist reports remain unresolved.
+
 ## 0.4.32
 
 - Skip a repeated keyframe search while the driver map software decoder is synchronized.

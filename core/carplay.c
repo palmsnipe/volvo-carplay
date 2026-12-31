@@ -1187,10 +1187,23 @@ static DWORD worker(void *unused)
       LOG("[return] no new picture");
       wanted = 0; end_live(LIVE_NO_PICTURE); continue;
     }
-    if (!need_key && carplay_w && video_pictures != decoded) { decoded = video_pictures; decoded_at = now; given = count.pictures; carplay_live = LIVE_YES; if (now - since > 20000) tries = 0; }
-    if (carplay_w) {
+    /* A first picture can arrive between menu checks. Place the input area
+     * before the page accepts taps, while leaving touch enablement and
+     * recovery from a system view on their normal status checks. */
+    u32 pictures = video_pictures;
+    int fresh = !need_key && carplay_w && pictures != decoded;
+    int first = fresh && carplay_live != LIVE_YES && full == PLACE_FULL && !recovering;
+    if (carplay_w && (looked == now ||
+        (first && is.input && !__atomic_load_n(&touches_paused, __ATOMIC_ACQUIRE) &&
+         word(build->status) == said && word(build->input) == is.input))) {
       const u32 a[4] = { (u32)carplay_x, (u32)carplay_y, (u32)carplay_w, (u32)carplay_h };
-      if (looked == now) { place_touches(a); if (is.input && !word(is.input + 0x38)) poke_word(is.input + 0x38, 1); }
+      place_touches(a);
+      if (looked == now && is.input && !word(is.input + 0x38)) poke_word(is.input + 0x38, 1);
+    }
+    if (fresh) {
+      decoded = pictures; decoded_at = now; given = count.pictures;
+      carplay_live = LIVE_YES;
+      if (now - since > 20000) tries = 0;
     }
     if (now - reported > (now - since < 20000 ? 1000u : 10000u)) {
       reported = now;

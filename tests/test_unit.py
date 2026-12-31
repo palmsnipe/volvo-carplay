@@ -59,6 +59,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
                 "exitunreadable", "exitunreadable_new", "exitstock", "exitstock_new"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
+STORIES.extend(("firsttap", "firsttap_new", "firstcamera", "firstcall"))
 STORIES.extend(("idlework", "idlework_new", "briefreturn", "briefreturn_new"))
 STORIES.extend(("idlebeat", "idlebeat_new", "beatdenied", "beatreturn", "beatcycle", "beatconnect"))
 STORIES.extend(("usbdone", "usbdone_new", "usbremount", "usbglitch", "usbextra", "usbclose"))
@@ -2289,6 +2290,43 @@ def pressrapid():
         Car.touch(1, (x, 320), (x, 320)); advance(50)
     check("three rapid taps land separately", Car.fingers == [1, 1, 1] and
           Car.touches == [(d, x - 10, 264) for x in (150, 630, 150) for d in (1, 0)], Car.touches)
+
+
+def firsttap():
+    """Press above the old 480p area as soon as the page reports live video."""
+    connected()
+    press(2, 1)
+    start_at = now
+    while props["live"] != 2 and now - start_at < 5000:
+        advance(1)
+    rects = [struct.unpack_from("<4I", Car.mem, a) for a in (Car.INPUT + 0xC, Car.THREAD + 0xF0)]
+    check("first image drawn in fullscreen", drawn.get("at") == place_of(10, 56, 748, 856), drawn)
+    check("fullscreen input is ready on the first live tick",
+          props["live"] == 2 and rects == [(10, 56, 748, 856)] * 2, rects)
+    check("first tap arrives once at the right coordinates",
+          tap(320, 180) and Car.fingers == [1], (Car.fingers, Car.touches))
+
+
+def firstcamera():
+    """A system view can take over between first decode and the next menu check."""
+    connected()
+    press(2, 1)
+    start_at = now
+    while not Decoder.made and now - start_at < 5000:
+        advance(1)
+    check("decoded before the first live tick", Decoder.made == 1 and props["live"] == 1, props)
+    before = len(Car.written)
+    Car.menu(0 if STORY == "firstcamera" else 1)
+    advance(300)
+    check("system view keeps control", props["lent"] == 1 and not Car.stream and not full_requests, props)
+    areas = (Car.INPUT + 0xC, Car.THREAD + 0xF0, Car.INPUT + 0x38)
+    writes = [(a, n) for a, n in Car.written[before:] if a in areas]
+    check("only disable touches, leaving both rectangles alone",
+          writes == [(Car.INPUT + 0x38, 4)] and Car.get(Car.INPUT + 0x38) == 0, writes)
+    check("tap stays with the system view", not tap(320, 180) and not Car.fingers and not Car.touches)
+
+
+firstcall = firstcamera
 
 
 def clock():

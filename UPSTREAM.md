@@ -1,6 +1,12 @@
-# Northline 0.4.32 integration notes
+# Northline 0.4.33 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.33 · First tap
+
+[CarPlay Core 745040d](https://github.com/nis057489/Sensus-CarPlay-Core/commit/745040d09d05e9fb8e56a049888e3051c61e8cd3) and [CarPlay Full PR #20](https://github.com/nis057489/Sensus_Fullscreen_Carplay/pull/20) identified a gap between the first frame and the next menu check. Northline checks the menu at 40 ms intervals during playback. It now places the touch area before announcing the first live frame on a normal fullscreen start. Between checks, that early adjustment requires the same menu and input object, with touches unpaused and no recovery in progress. Enabling input and returning from a system view still follow the regular checks.
+
+The ARM tests `firsttap` and `firsttap_new` press at (320, 180) as soon as the page reports live video. On 0.4.32 both input rectangles still started at y = 424 and the tap was lost. On 0.4.33 both start at y = 56 and the phone receives one press and release at (310, 124). The `firstcamera` and `firstcall` tests insert a system view after decode and before the first live update. Both versions leave touch areas unchanged and pass no tap to the phone during those interruptions. These simulations do not resolve the vehicle reboot reports.
 
 ## 0.4.32 · Driver map decoding
 

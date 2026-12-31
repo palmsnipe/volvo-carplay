@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.32",
-      "versionCode": 36,
-      "summary": "Bench testing only. Less work decoding the driver map. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.33",
+      "versionCode": 37,
+      "summary": "Bench testing only. Fix missed taps as fullscreen opens. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.32.zip",
-      "size": 433140,
-      "sha256": "1d5360f3f479fb79040c4362c2a1a3c68f6e75b21c4038a39543e1473c45d858",
+      "url": "packages/0x000000F2-0.4.33.zip",
+      "size": 433324,
+      "sha256": "c0138cc9fdf97922b04026832dc52c14ca060684eec9029756d93de0033cc6f8",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.32",
+          "versionCode": 36,
+          "url": "packages/0x000000F2-0.4.32.zip",
+          "size": 433140,
+          "sha256": "1d5360f3f479fb79040c4362c2a1a3c68f6e75b21c4038a39543e1473c45d858",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.31",
           "versionCode": 35,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.21.zip",
           "size": 430301,
           "sha256": "79582cc76e43bba27b5fba3f199b94d7ebcfdb3b765f4e34c789fd5d573c929a",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.20",
-          "versionCode": 24,
-          "url": "packages/0x000000F2-0.4.20.zip",
-          "size": 430117,
-          "sha256": "ec9c36fc4a39f1223ee696dccb2e0cceffd5ef2f7300e5523e3d33c39283d01c",
           "ihu": [
             "3.2"
           ]
