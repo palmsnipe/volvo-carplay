@@ -183,6 +183,15 @@ public:
   }
   unsigned frameCount() const { return __atomic_load_n(&frames, __ATOMIC_RELAXED); }
 
+  void reportFirstFrame()
+  {
+    if (!firstReported && frameCount()) {
+      firstReported = true;
+      LOG("[view] first frame drawn");
+      if (plain) DeleteFileW(plain_mark);
+    }
+  }
+
   void onFull()
   {
     if (!sysui || changing) return;
@@ -413,11 +422,7 @@ private:
 
   void onBeat()
   {
-    if (!firstReported && frameCount()) {
-      firstReported = true;
-      LOG("[view] first frame drawn");
-      if (plain) DeleteFileW(plain_mark);
-    }
+    reportFirstFrame();
     if (recoveryPage) return;
     if (beat && !slowBeat && !shown && carplay_live != LIVE_YES && beats % 20) { ++beats; return; }
     if (shown != (open() && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
@@ -580,6 +585,9 @@ ViewShell *shell_start(QQuickView *view)
   }
   return shell;
 }
+
+/* A frame may have swapped just before exec() returned, before the next timer. */
+void shell_check_frame(ViewShell *shell) { shell->reportFirstFrame(); }
 
 void shell_qml_loaded(ViewShell *shell, bool recovery)
 {

@@ -1,3 +1,9 @@
+## 0.4.35
+
+- Release the old menu queue on receiver restart, failed setup and exit.
+- Check for a completed frame on clean exit before leaving the graphics fallback enabled.
+- Bench testing only. Keep DIM off by default, media priority 0 and existing camera and call priority.
+
 ## 0.4.34
 
 - Align register saves in the optional driver map decoder, following tykim3493’s Sensus Play 2.2.20.

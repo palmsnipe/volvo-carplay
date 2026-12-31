@@ -163,6 +163,20 @@ typedef struct { u32 bytes, room, put, got, state, data[4]; } queue;
 enum { QUEUE_ROOM = 0x10400, FREE = 0, CALLED = 1, DONE = 4 };      /* 2: it runs, 3: its answer did not fit */
 static volatile queue *calls;
 static HANDLE calls_lock, calls_event, calls_wake;
+static u32 last_call, called;
+
+/* Only the CarPlay worker uses this view and these three handles.
+ * shared() already closed the mapping handle. The video ring has its own reader. */
+static void close_calls(void)
+{
+  if (calls) UnmapViewOfFile((const void *)calls);
+  if (calls_event) CloseHandle(calls_event);
+  if (calls_lock) CloseHandle(calls_lock);
+  if (calls_wake) CloseHandle(calls_wake);
+  calls = 0;
+  calls_event = calls_lock = calls_wake = 0;
+  last_call = called = 0;
+}
 
 static void *shared(const wchar_t *name)               /* only if it is there already */
 {
@@ -193,15 +207,18 @@ static int find_calls(void)
   UnmapViewOfFile(list - 4);
   if (mine < 0) { LOGE("[car] DiPO.exe is not among the %d programs that can be called", n); return 0; }
   wsprintfW(w, L"UI_FUNCDB_QUEUE_FUNCTION_%02d", mine);
-  volatile queue *q = shared(w);
-  if (!q) return 0;
-  if (q->room != QUEUE_ROOM) { LOGE("[car] its queue has another form: %x %x", q->bytes, q->room); return 0; }
+  calls = shared(w);
+  if (!calls) { close_calls(); return 0; }
+  if (calls->room != QUEUE_ROOM) {
+    LOGE("[car] its queue has another form: %x %x", calls->bytes, calls->room);
+    close_calls();
+    return 0;
+  }
   wsprintfW(w, L"UI_FUNCDB_QUEUE_SYNC_FUNCTION_%02d", mine);
   calls_lock = CreateMutexW(0, 0, w);
   wsprintfW(w, L"UI_FUNCDB_SERVER_FUNCWAIT_%02d", mine);
   calls_event = CreateEventW(0, 0, 0, w);
-  if (!calls_lock || !calls_event || !calls_wake) return 0;
-  calls = q;
+  if (!calls_lock || !calls_event || !calls_wake) { close_calls(); return 0; }
   return 1;
 }
 
@@ -891,7 +908,6 @@ static int retry_size;
  * memory that is open here too: only after a call is there anything to read in DiPO.exe */
 static int menu_news(u32 now)
 {
-  static u32 last_call, called;
   if (calls && calls->data[1] != last_call) { last_call = calls->data[1]; called = now | 1; }
   if (!called) return 0;
   if ((int)(now - called) > 100) called = 0;
@@ -1005,6 +1021,7 @@ static DWORD worker(void *unused)
       if (ready) factory_size();
       map_end();                    /* an orderly end: the unit did not go down */
       if (phase >= WAITING) end_live(LIVE_NO);
+      close_calls();  /* after the final menu request */
       /* The display handoff and decoder stop are part of shutdown. */
       ending = 2;
       return 0;
@@ -1039,7 +1056,8 @@ static DWORD worker(void *unused)
         __atomic_store_n(&view_menu, SAID_UNKNOWN, __ATOMIC_RELEASE);
         stock_stream = 0;
         map_gone();
-        calls = 0; ready = 0; input_area.input = thread_area.input = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
+        close_calls();
+        ready = 0; input_area.input = thread_area.input = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
         continue;
       }

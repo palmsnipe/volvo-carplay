@@ -1,6 +1,16 @@
-# Northline 0.4.34 integration notes
+# Northline 0.4.35 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.35 · Receiver and window cleanup
+
+[iPlayView #147](https://github.com/ZsomborRajki/iPlayView/pull/147) and [#146](https://github.com/ZsomborRajki/iPlayView/pull/146) prompted a review of menu queue ownership. Northline already closes the mapping handle when it maps the queue. The worker now also releases the view, two events and mutex on receiver loss, on incomplete setup and after the final menu request on shutdown. This leaves the separately shared video ring alone.
+
+In the ARM tests, one receiver restart left two sets of menu resources on 0.4.34. Both simulated profiles now release the first set and play video with just one set after reconnecting. We also tested a missing queue, a queue with an unexpected layout and a failed event creation. In all three cases Northline sends no menu request, releases what it acquired and succeeds on a later manual retry.
+
+[iPlayView #151](https://github.com/ZsomborRajki/iPlayView/pull/151) describes an interrupted start that can permanently enable multisampling. Northline takes a narrower approach. A frame swap can occur before the GUI timer observes it. If the event loop exits normally in that interval, Northline now checks the same frame counter one last time. The `plainexit` case left the marker behind on 0.4.34. The `plainblank` and `plainfallback` cases verify that a missing frame or an existing fallback still keeps the marker. A forced stop can still leave the fallback enabled. We kept the startup safeguards and did not add automatic retries.
+
+These changes concern Northline’s own resources. The [green screen after a radar alert](https://github.com/nis057489/Sensus_Fullscreen_Carplay/issues/10#issuecomment-8248189129) and reboot reports in related apps remain unresolved.
 
 ## 0.4.34 · Driver map alignment
 

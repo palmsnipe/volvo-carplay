@@ -16,4 +16,5 @@ extern const QMetaObject *const qobject_meta_import __asm__("__imp_?staticMetaOb
 class ViewShell;
 ViewShell *shell_start(QQuickView *view);            /* before the QML is loaded */
 void shell_qml_loaded(ViewShell *shell, bool recovery);             /* after it */
+void shell_check_frame(ViewShell *shell);
 bool shell_plain();                                  /* before the window is made: whether to try it without anti-aliasing */

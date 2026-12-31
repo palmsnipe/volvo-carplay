@@ -236,3 +236,9 @@ https://github.com/nis057489/Sensus_Fullscreen_Carplay/pull/20
 Northline 0.4.34, 2026-12-31. Changes by palmsnipe.
 Software map decoder register alignment informed by tykim3493's Sensus Play 2.2.20.
 https://github.com/tykim3493/SPAppstore-KR/commit/a3dc6499bb588afb6118a1d65737d535af14d8ae
+
+Northline 0.4.35, 2026-12-31. Changes by palmsnipe.
+Menu resource ownership and graphics fallback investigation informed by ZsomborRajki's iPlayView project and contributors.
+https://github.com/ZsomborRajki/iPlayView/pull/146
+https://github.com/ZsomborRajki/iPlayView/pull/147
+https://github.com/ZsomborRajki/iPlayView/pull/151

@@ -60,6 +60,8 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
 STORIES.append("mapalign")
+STORIES.extend(("gone_new", "menubad", "menumissing", "menuevent",
+                "plainexit", "plainblank", "plainfallback"))
 STORIES.extend(("firsttap", "firsttap_new", "firstcamera", "firstcall"))
 STORIES.extend(("idlework", "idlework_new", "briefreturn", "briefreturn_new"))
 STORIES.extend(("idlebeat", "idlebeat_new", "beatdenied", "beatreturn", "beatcycle", "beatconnect"))
@@ -359,6 +361,9 @@ def on_call(_uc, at, _size, _):
         uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2))))
         return Copy.row(arg(1)) if STORY in ("copying", "copydirect") and arg(2) == 748 and not in_call else None
     elif n == "Sleep": return pause("Sleep", now + max(1, arg(0)))
+    elif n == "CreateEventW" and STORY == "menuevent" and not getattr(Car, "event_failed", False) and arg(3) and wstr(arg(3)) == "UI_FUNCDB_SERVER_FUNCWAIT_07":
+        Car.event_failed = True
+        r = 0
     elif n == "CreateEventW": r = handle("event " + (wstr(arg(3)) if arg(3) else "")); events[r] = bool(arg(2))
     elif n == "CreateMutexW": r = handle("mutex " + (wstr(arg(2)) if arg(2) else "")); last_error = 183 if arg(2) and wstr(arg(2)) in owned else 0
     elif n == "ReleaseMutex": held.remove(files[arg(0)]); r = 1
@@ -385,8 +390,15 @@ def on_call(_uc, at, _size, _):
     elif n == "GetDiskFreeSpaceExW": uc.mem_write(arg(1), struct.pack("<Q", free_mb << 20)); r = 1
     elif n == "GetModuleFileNameW": wput(arg(1), HOME + "app\\" + EXE); r = len(HOME) + 4 + len(EXE)
     elif n == "CreateFileMappingW": r = handle(wstr(arg(5))); last_error = 183 if files[r] in Car.shared else 0
-    elif n == "MapViewOfFile": r = Car.shared[files[arg(0)]]
-    elif n == "UnmapViewOfFile": assert arg(0) in Car.shared.values(); r = 1
+    elif n == "MapViewOfFile":
+        r = Car.shared[files[arg(0)]]
+        if r == Car.QUEUE: Car.views += 1
+    elif n == "UnmapViewOfFile":
+        assert arg(0) in Car.shared.values()
+        if arg(0) == Car.QUEUE:
+            assert Car.views > 0
+            Car.views -= 1
+        r = 1
     # files
     elif n == "CreateFileW":
         name, w, how = wstr(arg(0)), arg(1) & 0x40000000, arg(4)
@@ -699,6 +711,7 @@ class Car:
     signalled, woken, locked, waits, todo, busy, slow = False, False, False, False, [], 0, 0
     answers, plays, phone_sends, stream, size, touches = True, True, True, False, None, []
     interface, event_set, player, played = 0, False, "none", 0      # player: "waits" for the ring's event, "reads", "failed", "none"
+    views = 0
     shared = {"UI_FUNCDB_SHAREDINFO_MEMORY": SHARED, "UI_FUNCDB_QUEUE_FUNCTION_07": SHARED + 0x8000, "DIPOQUEUEMEM": SHARED + 0x20000}
     LISTED, QUEUE, DATA = SHARED + 4, SHARED + 0x8000, SHARED + 0x20000
 
@@ -1149,7 +1162,9 @@ def advance(ms):
                 notifications["lost"] += 1
             else:
                 emit("came()")
-        if updates: updates = 0; emit("afterRendering()"); emit("frameSwapped()")
+        if updates:
+            updates = 0
+            if STORY != "plainblank": emit("afterRendering()"); emit("frameSwapped()")
         if ran and any(t.wake <= now or (t.on and t.on()) for t in threads) or born or pending: continue
         if now >= end: return
         soon = [end] + [t.wake for t in threads if t.wake > now] + [t[1] for t in timers.values() if t[1] > now] + [x[0] for x in soon_done]
@@ -1182,7 +1197,7 @@ def check(what, ok, detail=""):
     if not ok: fails.append(what)
 
 
-def start(before=lambda: None, more=""):
+def start(before=lambda: None, more="", settle=3500):
     global gui, layout
     os.makedirs(real("\\HDD7\\Qt"));
     for old in ("SD2#APL#DiPO.exe", "programs.txt", "copy-0001.log"): put(HOME + "data\\out\\" + old, b"old")
@@ -1191,7 +1206,7 @@ def start(before=lambda: None, more=""):
     Car.begin(); before()
     gui = Thread(base + entry, (1, 0, cmd), "first thread")
     check(EXE + " starts", run(gui) == "exec")
-    advance(3500)
+    advance(settle)
 
 
 press = lambda what, value: emit("command(int,int)", what, value)
@@ -1813,11 +1828,40 @@ def nothing():
     check("no decoder was asked for", Decoder.comp == 0)
 
 
+def menu_resources(active):
+    names = ("event EVHANDLER_EVNAME_7", "mutex UI_FUNCDB_QUEUE_SYNC_FUNCTION_07",
+             "event UI_FUNCDB_SERVER_FUNCWAIT_07", "UI_FUNCDB_QUEUE_FUNCTION_07")
+    counts = [list(files.values()).count(n) for n in names] + [Car.views]
+    check("one live menu queue" if active else "menu handles and view released",
+          counts == ([1, 1, 1, 0, 1] if active else [0] * 5), counts)
+
+
+def menubad():
+    connected()
+    if STORY == "menubad": w32(Car.QUEUE + 4, 1)
+    if STORY == "menumissing": del Car.shared["UI_FUNCDB_QUEUE_FUNCTION_07"]
+    press(2, 1); advance(4000)
+    check("failed setup sends no menu request", not Car.says and props["live"] < 0, props)
+    if STORY == "menuevent": check("event creation failed", getattr(Car, "event_failed", False))
+    menu_resources(False)
+    Car.shared["UI_FUNCDB_QUEUE_FUNCTION_07"] = Car.QUEUE
+    w32(Car.QUEUE + 4, 0x10400)
+    live()
+    menu_resources(True)
+
+
+menumissing = menuevent = menubad
+
+
 def gone():
-    connected(); live(); Car.lives = False; running.remove("DiPO.exe"); advance(3000)
+    connected(); live(); menu_resources(True)
+    Car.lives = False; running.remove("DiPO.exe"); advance(3000)
     check("DiPO.exe ends", now_is("car", "live") == (0, 0) and Decoder.freed == 1, props)
+    menu_resources(False)
     Car.lives = True; running.insert(2, "DiPO.exe"); Car.stop(); Car.begin(); Car.connect()
     check("and is found again", until(lambda: props["car"] == 2 and props["size"] == 0, 5000), props)
+    live((10, 244, 748, 480))
+    menu_resources(True)
 
 
 def stale():
@@ -1888,10 +1932,11 @@ exitreplaced = exitunknown = exitsettings = exitunreadable = exitstock = exit_si
 
 
 def leave():
-    connected(); live()
+    connected(); live(); menu_resources(True)
     timers.clear(); threads.append(gui); gui.wake, gui.then = now, lambda: 0; advance(3000)
     check("the page is ended: the next iPhone gets the car's own size", picture_size() == Car.UNIT and told() == Car.UNIT[:4], (picture_size(), told()))
     check("and the program does end", "exit 0" in the_log() and gui not in threads)
+    menu_resources(False)
     check("no mark is left", not os.path.exists(real(HOME + "data\\full-try")))
 
 
@@ -2514,6 +2559,23 @@ def early():
     place(4); live()
     check("a mark says that it is being tried", os.path.exists(real(HOME + "data\\full-try")))
     advance(60000); check("and is gone after a minute", not os.path.exists(real(HOME + "data\\full-try")))
+
+
+def plainexit():
+    marker = HOME + "data\\plain-try"
+    if STORY == "plainfallback": put(marker)
+    start(settle=0)
+    check("pending safety marker", os.path.exists(real(marker)))
+    check("surface mode as expected", props.get("samples") == (8 if STORY == "plainfallback" else 0), props)
+    timers.clear()
+    check("no status tick after drawing", "first frame drawn" not in the_log())
+    threads.append(gui); gui.wake, gui.then = now, lambda: 0; advance(3000)
+    check("clean exit", "exit 0" in the_log() and gui not in threads)
+    check("only completed frames were reported", ("first frame drawn" in the_log()) == (STORY != "plainblank"))
+    check("only a confirmed plain frame clears the guard", os.path.exists(real(marker)) == (STORY != "plainexit"))
+
+
+plainblank = plainfallback = plainexit
 
 
 def again():
@@ -3965,6 +4027,12 @@ globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
+if STORY in ("menubad", "menumissing", "menuevent"):
+    expected = {"menubad": ["queue has another form"], "menumissing": ["there is no shared memory UI_FUNCDB_QUEUE_FUNCTION_07"], "menuevent": []}[STORY]
+    expected += ["given up after"]
+    check("only expected setup errors", len(errors) == len(expected) and
+          all(part in line for part, line in zip(expected, errors)), errors)
+    errors = []
 if STORY == "touchslow":
     check("only the timeout was reported", len(errors) == 1 and "[touch] input unavailable" in errors[0], errors)
     errors = []
