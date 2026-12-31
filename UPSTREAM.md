@@ -1,6 +1,14 @@
-# Northline 0.4.31 integration notes
+# Northline 0.4.32 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.32 · Driver map decoding
+
+[CarPlay Core PR #16](https://github.com/nis057489/Sensus-CarPlay-Core/pull/16) and [CarPlay Full PR #20](https://github.com/nis057489/Sensus_Fullscreen_Carplay/pull/20) are experimental 0.8.2 changes. Northline adopted the software decoder change that skips a redundant search for an H.264 IDR picture once the decoder is synchronized. Opening the decoder or a failed decode still requires an IDR. The hardware path is unchanged.
+
+The new `mapread` ARM scenario watches bytes 64 through 127 of the compressed input slot across 16 consecutive predicted pictures. Both versions copied the input once per picture and matched the last reference image within the existing tolerance. In addition to those copies, 0.4.31 read 1,031 bytes from that window and 0.4.32 read zero. This is a count of sampled memory reads, not an estimate of CPU use or end-to-end latency.
+
+Northline already limits software map logs and consumes complete padded records on the current pass. The upstream latency comparison starts from a reader that waits an extra pass. Its reported 6 ms improvement does not transfer directly. We left the center reader, polling interval, thread signaling and map transport unchanged. The Park Assist and camera reports remain unresolved.
 
 ## 0.4.31 · Idle timing
 

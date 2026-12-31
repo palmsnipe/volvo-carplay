@@ -1,3 +1,9 @@
+## 0.4.32
+
+- Skip a repeated keyframe search while the driver map software decoder is synchronized.
+- DIM stays off by default and audio priority remains 0. The priority 1 baseline is now in the GitHub archive.
+- Bench testing only. Camera and Park Assist reports remain unresolved.
+
 ## 0.4.31
 
 - Reduce idle wakeups when no driver map rate has been selected.

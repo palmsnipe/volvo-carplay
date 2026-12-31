@@ -336,13 +336,27 @@
 +static volatile int taking;                            /* the picture thread has a buffer of the decoder in hand */
  #define PORT_WORDS 24
  static u32 port[2][PORT_WORDS];
-@@ -212,4 +218,5 @@
+@@ -165,6 +171,10 @@
+   u32 n = an + bn, t = GetTickCount();
+-  int whole = 0;
+-  for (u32 i = 0; i + 3 < bn && !whole; i++) whole = !b[i] && !b[i + 1] && b[i + 2] == 1 && (b[i + 3] & 31) == 5;
+-  if (soft.key && !whole) return 1;
++  /* Only startup and recovery need an IDR. Once synchronized the decoder
++   * can take the next picture without a separate scan of its bytes. */
++  if (soft.key) {
++    int whole = 0;
++    for (u32 i = 0; i + 3 < bn && !whole; i++) whole = !b[i] && !b[i + 1] && b[i + 2] == 1 && (b[i + 3] & 31) == 5;
++    if (!whole) return 1;
++  }
+   if (soft.room < n + SOFT_PADDING) {
+     if (soft.in) ihu_free(soft.in);
+@@ -212,4 +222,5 @@
    if (at_state == STATE_IDLE) go_to(STATE_LOADED, "loaded");
    lock_in(&lk); picture_mode = 0; lock_out(&lk);
 +  for (int i = 0; taking && i < 500; i++) Sleep(1);    /* a copy, or in the map's the wait before it: both end by themselves */
    for (int i = 0; i < MOST; i++) {
      if (in_all[i]) dec->release(dec, first_port, in_all[i]);
-@@ -357,18 +364,24 @@
+@@ -357,18 +368,24 @@
  }
 
 -static omx_buffer *free_input(void)
@@ -371,14 +385,14 @@
 +static int give(const u8 *a, u32 an, const u8 *b, u32 bn, u32 ts, int session)
  {
  #ifdef SECOND
-@@ -378,5 +391,5 @@
+@@ -378,5 +395,5 @@
    u64 us = (u64)ts * 1000u;
    while (at < all) {
 -    omx_buffer *q = free_input();
 +    omx_buffer *q = free_input(session);
      if (!q) return 0;
      u32 n = 0;
-@@ -391,8 +404,13 @@
+@@ -391,8 +408,13 @@
      q->time_lo = (u32)us; q->time_hi = (u32)(us >> 32);
      q->flags = at == all ? FLAG_END_OF_FRAME : 0;
 -    int e;
@@ -395,7 +409,7 @@
 +      if (wanted && session == asked) LOGE("[video] the decoder does not take %u bytes: %x", n, e);
        lock_in(&lk); in_free[in_put++ % MOST] = q; lock_out(&lk);
        return 0;
-@@ -409,4 +427,7 @@
+@@ -409,4 +431,7 @@
    u32 config_n = 0, config_all = 0;
    int seen = 0, open = 0, bad = 0;
 +#ifdef SECOND
@@ -403,13 +417,13 @@
 +#endif
    (void)unused;
    touch_stack(16);
-@@ -423,4 +444,5 @@
+@@ -423,4 +448,5 @@
  #ifdef SECOND
        soft.opened = 0;
 +      map_samples = 0;
  #endif
        config_n = config_all = 0; open = 0; bad = 0;
-@@ -450,6 +472,18 @@
+@@ -450,6 +476,18 @@
          if (slot[i].n <= sizeof config) { memcpy(config, slot[i].p, slot[i].n); config_n = config_all = slot[i].n; } else LOGE("[video] settings too large");
        } else if (open > 0) {
 +#ifdef SECOND
@@ -429,7 +443,7 @@
 +        if (accepted) { config_n = 0; bad = 0; } else bad++;
          if (bad > 3 || broken > 20) {
            LOGE("[video] the decoder is started anew");
-@@ -457,5 +491,12 @@
+@@ -457,5 +495,12 @@
          }
        }
 -      lock_in(&lk); if (seen == asked) slot_out++; lock_out(&lk);
@@ -443,7 +457,7 @@
 +      lock_out(&lk);
      }
    }
-@@ -629,4 +670,28 @@
+@@ -629,4 +674,28 @@
  }
 
 +/* Northline 0.4.3. Check each OMX output before either copying it or
@@ -472,13 +486,13 @@
 +
  static DWORD taker(void *unused)
  {
-@@ -636,4 +701,5 @@
+@@ -636,4 +705,5 @@
    (void)unused;
    touch_stack(8);
 +  u32 rejected = 0;
    for (;;) {
      WaitForSingleObject(filled_event, 250);
-@@ -641,11 +707,21 @@
+@@ -641,11 +711,21 @@
        omx_buffer *b = 0;
        int run;
 -      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; lock_out(&lk);
@@ -503,13 +517,13 @@
 +        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x", b->filled, b->flags); }
          broken = 0;                                    /* it copes */
          u32 a = GetTickCount() - came_at(b);
-@@ -714,4 +790,5 @@
+@@ -714,4 +794,5 @@
    slot_out = slot_in; slots_full = 0; video_failed = 0; wanted = 1; asked++;
    lock_out(&lk);
 +  SetEvent(room);
    SetEvent(work);
  }
-@@ -721,4 +798,5 @@
+@@ -721,4 +802,5 @@
    if (!work) return;
    lock_in(&lk); wanted = 0; asked++; lock_out(&lk);
 +  SetEvent(room);

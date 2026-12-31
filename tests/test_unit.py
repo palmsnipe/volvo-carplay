@@ -29,7 +29,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
                 "camerasilentlayout", "camerachanging", "camerasecond"))
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
-STORIES.extend(("maplog", "mapburst", "maplongburst", "mapcallburst"))
+STORIES.extend(("mapread", "maplog", "mapburst", "maplongburst", "mapcallburst"))
 STORIES.extend(("mappark", "mapcall", "mapdark", "mapchain", "mapwaiting", "mapexit", "mapbudget", "mapbadreply"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
 STORIES.extend(("edgehold", "edgehold_new", "edgewrap", "queueidle", "queueidle_new"))
@@ -68,7 +68,7 @@ if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # s
     print("".join(d.stdout for d in done), end="")
     sys.exit("FAILED" if any(d.returncode for d in done) else 0)
 
-from unicorn import Uc, UcError, UC_ARCH_ARM, UC_HOOK_BLOCK, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_THUMB  # noqa: E402
+from unicorn import Uc, UcError, UC_ARCH_ARM, UC_HOOK_BLOCK, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MODE_THUMB  # noqa: E402
 from unicorn.arm_const import *  # noqa: E402, F403
 
 CASE, VERBOSE = sys.argv[1], "-v" in sys.argv
@@ -3474,6 +3474,36 @@ def maprecoverzero():
 def mapkeys():
     map_on(30, paired=0, pictures=20); advance(2500)
     check("an iPhone with the older kind of key", props["dim"] == 5 and look_at(19) < 4, (props, look_at(19)))
+
+
+def mapread():
+    """Count loads in the middle of the compressed map slot after the initial IDR."""
+    map_on(30, pictures=20)
+    check("four pictures sent", until(lambda: Dim.given == 4, 4000))
+    advance(20)
+    slots = [a for a, n in sizes.items() if n == 65536 and bytes(uc.mem_read(a, 5)) == b"\0\0\0\1\x41"]
+    check("one warm slot with a P slice", len(slots) == 1, slots)
+    # The emulator supplies memcpy, so count its copies separately from
+    # direct ARM reads. Each remaining P slice spans the window at 64..127.
+    slot = slots[0]
+    copies, loads = [], []
+
+    def copy(_uc, _pc, _size, _):
+        if arg(1) == slot and arg(2) >= 128:
+            copies.append(arg(2))
+
+    def read(_uc, _kind, _addr, size, _value, _):
+        loads.append(size)
+
+    memcpy = by_name["memcpy"]
+    uc.hook_add(UC_HOOK_CODE, copy, begin=memcpy, end=memcpy)
+    uc.hook_add(UC_HOOK_MEM_READ, read, begin=slot + 64, end=slot + 127)
+    uc.ctl_flush_tb()  # include code executed before the slot was allocated
+    check("sixteen more pictures sent", until(lambda: Dim.given == 20, 2000))
+    advance(500)
+    check("decoded the final map", look_at(19) < 4, look_at(19))
+    check("one input copy per picture", len(copies) == 16, copies)
+    check("no repeat scan of the compressed slot", not loads, sum(loads))
 
 
 def maplog():

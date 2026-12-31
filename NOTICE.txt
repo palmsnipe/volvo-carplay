@@ -222,3 +222,8 @@ Idle timing informed by nis057489's CarPlay Core work.
 https://github.com/nis057489/Sensus-CarPlay-Core/pull/15
 System view return tests informed by JasonPanhz's Lysview report.
 https://github.com/Zephyre195/lysviewv2.0/issues/14#issuecomment-8239824637
+
+Northline 0.4.32, 2026-12-31. Changes by palmsnipe.
+Software decoder keyframe check adapted from nis057489's CarPlay Core PR 16 (GPL-2.0).
+https://github.com/nis057489/Sensus-CarPlay-Core/pull/16
+https://github.com/nis057489/Sensus_Fullscreen_Carplay/pull/20

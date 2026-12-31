@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.31",
-      "versionCode": 35,
-      "summary": "Bench testing only. Fewer wakeups while idle. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.32",
+      "versionCode": 36,
+      "summary": "Bench testing only. Less work decoding the driver map. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.31.zip",
-      "size": 433086,
-      "sha256": "d3ca54a3c79429302f3bd0f6292493915a83d870a0bb2d72d22431560f2ab24a",
+      "url": "packages/0x000000F2-0.4.32.zip",
+      "size": 433140,
+      "sha256": "1d5360f3f479fb79040c4362c2a1a3c68f6e75b21c4038a39543e1473c45d858",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.31",
+          "versionCode": 35,
+          "url": "packages/0x000000F2-0.4.31.zip",
+          "size": 433086,
+          "sha256": "d3ca54a3c79429302f3bd0f6292493915a83d870a0bb2d72d22431560f2ab24a",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.30",
           "versionCode": 34,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.20.zip",
           "size": 430117,
           "sha256": "ec9c36fc4a39f1223ee696dccb2e0cceffd5ef2f7300e5523e3d33c39283d01c",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.19",
-          "versionCode": 23,
-          "url": "packages/0x000000F2-0.4.19.zip",
-          "size": 430115,
-          "sha256": "4672d04f08aecc50ace37e0183ca1f76623b94410e10fa2cec293312107aa5fa",
           "ihu": [
             "3.2"
           ]
