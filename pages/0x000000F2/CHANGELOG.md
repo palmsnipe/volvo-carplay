@@ -1,3 +1,9 @@
+## 0.4.31
+
+- Reduce idle wakeups when no driver map rate has been selected.
+- Keep the existing timing during playback, calls and camera use. DIM stays off by default and audio priority remains 0.
+- Bench testing only. Camera and Park Assist reports remain unresolved.
+
 ## 0.4.30
 
 - Limit software map input logging to three samples per stream. Keep timing summaries and errors.

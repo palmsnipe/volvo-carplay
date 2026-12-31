@@ -216,3 +216,9 @@ Independent software map logging limit informed by ediKh3n's Core fix.
 https://github.com/ediKh3n/Sensus-CarPlay-Core/commit/d06e8911e6e3fe769028b46bbbc179aa0ebd709b
 Camera and call backlog tests informed by neexbeast's report.
 https://github.com/nis057489/Sensus-CarPlay-Core/pull/13
+
+Northline 0.4.31, 2026-12-31. Changes by palmsnipe.
+Idle timing informed by nis057489's CarPlay Core work.
+https://github.com/nis057489/Sensus-CarPlay-Core/pull/15
+System view return tests informed by JasonPanhz's Lysview report.
+https://github.com/Zephyre195/lysviewv2.0/issues/14#issuecomment-8239824637

@@ -1,6 +1,14 @@
-# Northline 0.4.30 integration notes
+# Northline 0.4.31 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.31 · Idle timing
+
+[CarPlay Core PR #15](https://github.com/nis057489/Sensus-CarPlay-Core/pull/15) and [CarPlay Full 0.8.1](https://github.com/nis057489/Sensus_Fullscreen_Carplay/pull/19) prompted a narrower timing change here. The first 20 ms trial delayed the route indicator in `maptaken`. Northline now uses 18 ms while the player is ready and idle with no map rate selected. Both 18 and 12 ms divide the simulated 252 ms interval between status reads. The worker keeps 12 ms after a map rate is selected because decoding can continue in the background. It keeps 4 ms during active playback and system interruptions. Discovery before the player is ready is unchanged. An idle iteration can take up to 6 ms longer by design. Vehicle scheduling may differ.
+
+The new `idlework` tests on both profiles count simulated thread wakeups over four seconds, then check initial playback, touch and hidden disconnection. Both versions play correctly. Only the new version meets both idle budgets. The separate performance run measured 313.2 system calls per second while waiting and 300.5 with the tile closed, down from 369.2 and 356.0 respectively. The measured fullscreen call count stayed at 87.1 per frame.
+
+[JasonPanhz’s Lysview report](https://github.com/Zephyre195/lysviewv2.0/issues/14#issuecomment-8239824637) prompted `briefreturn` on both profiles. The tests check for an unwanted factory page during the first 30 ms after a camera, popup or call returns directly to CarPlay, then check that video resumes. Both versions passed. The simulator does not reproduce the reported vehicle timing or establish why the head unit rebooted. We made no camera changes. Keep vehicle testing on hold.
 
 ## 0.4.30 · Driver map logging
 

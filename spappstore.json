@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.30",
-      "versionCode": 34,
-      "summary": "Bench testing only. Smaller driver map logs. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.31",
+      "versionCode": 35,
+      "summary": "Bench testing only. Fewer wakeups while idle. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.30.zip",
-      "size": 432968,
-      "sha256": "346f13f6976165779532e0564e5243c361a7c713540fdfc9efbdc3ffeefa634a",
+      "url": "packages/0x000000F2-0.4.31.zip",
+      "size": 433086,
+      "sha256": "d3ca54a3c79429302f3bd0f6292493915a83d870a0bb2d72d22431560f2ab24a",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.30",
+          "versionCode": 34,
+          "url": "packages/0x000000F2-0.4.30.zip",
+          "size": 432968,
+          "sha256": "346f13f6976165779532e0564e5243c361a7c713540fdfc9efbdc3ffeefa634a",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.29",
           "versionCode": 33,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.19.zip",
           "size": 430115,
           "sha256": "4672d04f08aecc50ace37e0183ca1f76623b94410e10fa2cec293312107aa5fa",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.18",
-          "versionCode": 22,
-          "url": "packages/0x000000F2-0.4.18.zip",
-          "size": 429267,
-          "sha256": "669c35a4e1552e0e14ca1810cc97521af6761f358fb8c0ec4336fe3c022fdd2d",
           "ihu": [
             "3.2"
           ]

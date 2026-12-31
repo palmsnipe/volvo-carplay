@@ -986,8 +986,10 @@ static DWORD worker(void *unused)
   int joining = 0, refresh = 0;
   (void)unused;
   touch_stack(8);
-  // Idle discovery already runs at 250 ms. Keep 4 ms for all active phases.
-  for (;; Sleep(!ready ? 100 : phase == IDLE ? 12 : 4)) {
+  /* Both idle intervals divide the usual 252 ms between status reads.
+   * Keep 12 ms after a map rate is chosen, since a hidden map can
+   * still need decoding. All active states keep the 4 ms interval. */
+  for (;; Sleep(!ready ? 100 : phase != IDLE ? 4 : dim_rate ? 12 : 18)) {
     u32 now = GetTickCount();
     /* Only this worker changes the startup marker after initialisation. */
     if (retry_size && !ending && __atomic_exchange_n(&retry_size, 0, __ATOMIC_RELAXED) && (trying || leave_mark(L"full-try"))) {

@@ -59,6 +59,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
                 "exitunreadable", "exitunreadable_new", "exitstock", "exitstock_new"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
+STORIES.extend(("idlework", "idlework_new", "briefreturn", "briefreturn_new"))
 STORIES.extend(("idlebeat", "idlebeat_new", "beatdenied", "beatreturn", "beatcycle", "beatconnect"))
 STORIES.extend(("usbdone", "usbdone_new", "usbremount", "usbglitch", "usbextra", "usbclose"))
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES + ["speed"]:              # speed: for test_speed.py
@@ -2953,6 +2954,40 @@ def pagemissing():
 
 
 # Northline 0.4.4. Regression cases run against the packaged ARM executable.
+def idlework():
+    """Count all simulated thread wakeups, including the Qt timers."""
+    start(); place(4); advance(3000)
+    def count(label, limit):
+        previous = work["wakes"]
+        advance(4000)
+        rate = (work["wakes"] - previous) / 4
+        check(label + " wakeups per simulated second", 0 < rate <= limit, rate)
+    count("awaiting phone", 70)
+    Car.connect(); advance(1200); live(); advance(500)
+    check("the first connection still plays and takes touch", tap() and not Car.asked_menu, props)
+    place(2); advance(4000)
+    count("collapsed", 90)
+    Car.unplug(); advance(1300)
+    check("unplug noticed while hidden", props["car"] == 1 and not full_requests, props)
+
+
+def briefreturn():
+    """During an overlay the factory menu can return straight to CarPlay."""
+    connected(); live(); advance(1300)
+    for kind in (0, 5, 1):
+        Car.menu(kind); advance(711)
+        # A popup can leave the stream running under it. Only the camera
+        # and call take ownership in this scenario.
+        check("center picture withheld for the overlay", props["live"] == 1 and not props["pictureHeight"]
+              and (kind == 5 or props["lent"] == 1) and not full_requests, props)
+        Car.menu(3); advance(30)
+        check("no factory page within the first 30 ms", not Car.asked_menu and not full_requests, Car.asked_menu)
+        # A popup followed by menu 3 also exercises the stale-menu guard.
+        advance(5500)
+        check("center video resumes without the factory page", Car.stream and props["live"] == 2
+              and not Car.asked_menu and not full_requests, (props, Car.asked_menu))
+
+
 def idlebeat():
     def active(): return sorted(t[0] for t in timers.values() if t[1] != NEVER)
     connected()
