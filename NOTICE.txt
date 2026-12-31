@@ -242,3 +242,8 @@ Menu resource ownership and graphics fallback investigation informed by ZsomborR
 https://github.com/ZsomborRajki/iPlayView/pull/146
 https://github.com/ZsomborRajki/iPlayView/pull/147
 https://github.com/ZsomborRajki/iPlayView/pull/151
+
+Northline 0.4.36, 2026-12-31. Changes by palmsnipe.
+Sensus message timing and fullscreen recovery informed by ZsomborRajki's iPlayView and alew3's work on CarPlay Core.
+https://github.com/ZsomborRajki/iPlayView/pull/154
+https://github.com/nis057489/Sensus-CarPlay-Core/pull/7

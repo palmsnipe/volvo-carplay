@@ -1,3 +1,9 @@
+## 0.4.36
+
+- Ask once to return to fullscreen if Sensus moves live CarPlay into the tile during a message.
+- Cancel the return if a camera, a call or another view intervenes. A Home press during the message can resemble an automatic move.
+- Bench testing only. Keep DIM off by default and media priority 0.
+
 ## 0.4.35
 
 - Release the old menu queue on receiver restart, failed setup and exit.

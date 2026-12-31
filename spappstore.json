@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.35",
-      "versionCode": 39,
-      "summary": "Bench testing only. Release menu resources and check the first frame on exit. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.36",
+      "versionCode": 40,
+      "summary": "Bench testing only. Restore fullscreen once after a Sensus message moves live video to the tile. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.35.zip",
-      "size": 433663,
-      "sha256": "8d9a0d9e9b78b86ca0d08b273530a069c734f3afa5206604c6417bdf9692745d",
+      "url": "packages/0x000000F2-0.4.36.zip",
+      "size": 433829,
+      "sha256": "7f50ec94c7d1d256d1d45a239a5d544d79acad3cd457a71e7c70dd1dc0bd1e32",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.35",
+          "versionCode": 39,
+          "url": "packages/0x000000F2-0.4.35.zip",
+          "size": 433663,
+          "sha256": "8d9a0d9e9b78b86ca0d08b273530a069c734f3afa5206604c6417bdf9692745d",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.34",
           "versionCode": 38,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.24.zip",
           "size": 431505,
           "sha256": "73c0b417ac86ca4280e0354ca0592c4f7deeadbf031c30165fd761d9dcea9988",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.23",
-          "versionCode": 27,
-          "url": "packages/0x000000F2-0.4.23.zip",
-          "size": 431122,
-          "sha256": "aad32db8e579ea052df55fdb8fb0e81b590a0e3786b38d062dbb141cbf3366e0",
           "ihu": [
             "3.2"
           ]

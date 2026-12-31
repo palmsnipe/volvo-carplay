@@ -309,8 +309,8 @@ static const volatile u32 *guarded;                    /* once the guard runs: h
 
 /* SysUI's Home transition and the phone stream run on separate clocks.
  * Use the same confirmed menu sample for the page's own full-screen requests
- * and the automatic camera return, including when playback is paused. */
-enum { CAM_IDLE, CAM_INTERRUPTED, CAM_WAIT_VIDEO, CAM_READY };
+ * and automatic returns from system views, including when playback is paused. */
+enum { CAM_IDLE, CAM_INTERRUPTED, CAM_WAIT_VIDEO, CAM_READY, MSG_FULL, MSG_TILE };
 enum { HOME_SETTLE_MS = 400 };
 static int camera_phase, view_menu = SAID_UNKNOWN;
 static void cancel_camera(void) { __atomic_store_n(&camera_phase, CAM_IDLE, __ATOMIC_RELEASE); }
@@ -830,7 +830,29 @@ static void observe_menu(u32 now)
 
   static int interrupted_by;
   int next = camera;
-  if (is.status == SAID_CAMERA || (is.status == SAID_CALL && (camera == CAM_IDLE || interrupted_by == SAID_CALL))) {
+  /* iPlayView #154 and CarPlay Core #7. Only follow a full -> tile
+   * transition observed inside the message. Leave Home alone before
+   * and after it, and never carry this request across another overlay. */
+  if (is.status == SAID_POPUP && !rival) {
+    int began_full = camera == CAM_IDLE && was_full && taken && now - last_full <= 250;
+    int watching = camera == MSG_FULL || camera == MSG_TILE;
+    if (full == PLACE_FULL && (began_full || camera == MSG_FULL)) next = MSG_FULL;
+    else if (full == PLACE_TILE && watching) next = MSG_TILE;
+    else next = CAM_IDLE;
+    was_full = 0;
+  } else if (camera == MSG_FULL || camera == MSG_TILE) {
+    next = CAM_IDLE;
+    if (camera == MSG_TILE && normal && full == PLACE_TILE && !rival) {
+      interrupted_by = SAID_POPUP;
+      released_at = now;
+      next = CAM_WAIT_VIDEO;
+    }
+  } else if (interrupted_by == SAID_POPUP && (camera == CAM_WAIT_VIDEO || camera == CAM_READY) &&
+             (!normal || rival || full != PLACE_TILE)) {
+    /* The tile must stay open until fresh video arrives. A camera
+     * starting here interrupts a tile, not a fullscreen session. */
+    next = CAM_IDLE;
+  } else if (is.status == SAID_CAMERA || (is.status == SAID_CALL && (camera == CAM_IDLE || interrupted_by == SAID_CALL))) {
     interrupted_by = is.status;
     /* The tile notification can precede the menu sample. Allow a short
      * ordering skew, never a previously established home-tile session. */
@@ -855,7 +877,7 @@ static void observe_menu(u32 now)
   }
   if (next == CAM_READY) __atomic_store_n(&confirmed_at, now, __ATOMIC_RELEASE);
   if (next != camera && __atomic_compare_exchange_n(&camera_phase, &camera, next, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
-    LOG("[car] camera return %d -> %d, place %d", camera, next, full);
+    LOG("[car] fullscreen return %d -> %d, place %d", camera, next, full);
 }
 
 /* alew3 #16. Leave a compatible stream running for the factory player. */

@@ -60,6 +60,9 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
 STORIES.append("mapalign")
+STORIES.extend(("popupreturn", "popupreturn_new", "popuphome", "popuplater", "popupcall",
+                "popupcamera", "popupoff", "popupclosed", "popupunplug", "popuprestored",
+                "popupaftercamera", "popupafterfull", "popupnoframe"))
 STORIES.extend(("gone_new", "menubad", "menumissing", "menuevent",
                 "plainexit", "plainblank", "plainfallback"))
 STORIES.extend(("firsttap", "firsttap_new", "firstcamera", "firstcall"))
@@ -1557,6 +1560,47 @@ def camera_live():
     connected(); live(); advance(600)       # let the worker observe the live full view
     check("live full view before the interruption", now_is("layoutState", "car", "live") == (4, 2, 2)
           and Car.stream and not full_requests, (props, full_requests))
+
+
+def popupreturn():
+    """A Sensus message can move an already playing full view into its tile."""
+    camera_live()
+    if STORY == "popuphome": place(3)
+    Car.menu(5); advance(1150)
+    if STORY not in ("popuphome", "popuplater"): place(3)
+    advance(300)
+    check("no expansion over the message", not full_requests and props["live"] == 1, props)
+    if STORY in ("popupcall", "popupcamera", "popupoff"):
+        Car.menu({"popupcall": 1, "popupcamera": 0, "popupoff": 4}[STORY]); advance(1400)
+    elif STORY == "popupclosed": place(2)
+    elif STORY == "popupunplug": Car.unplug(); advance(600)
+    elif STORY == "popuprestored": place(4); advance(400)
+    check("no request during any interruption", not full_requests, full_requests)
+    if STORY == "popupnoframe": Car.phone_sends = False
+    released, decoded = now, Decoder.made
+    Car.menu(6)
+    if STORY == "popupaftercamera":
+        advance(200); Car.menu(0); advance(1100); Car.menu(6)
+    elif STORY == "popupafterfull":
+        advance(100); place(4); advance(100); place(3)
+    if STORY != "popupreturn":
+        advance(2000)
+        if STORY in ("popuplater", "popuprestored"): place(3)
+        advance(4000)
+        check("no pending return survives a different view or a Home choice", not full_requests, full_requests)
+        return
+    advance(6500)
+    check("one fullscreen request after the popup and fresh video", len(full_requests) == 1
+          and full_requests[0]["time"] > released and full_requests[0]["status"] == 6
+          and full_requests[0]["layout"] == 3 and full_requests[0]["stream"]
+          and full_requests[0]["decoded"] > decoded, full_requests)
+    check("a declined request leaves the tile live", now_is("layoutState", "live") == (3, 2), props)
+    place(4); advance(800); place(3); advance(1500)
+    check("Home after a grant stays Home", len(full_requests) == 1, full_requests)
+
+
+popuphome = popuplater = popupcall = popupcamera = popupoff = popupreturn
+popupclosed = popupunplug = popuprestored = popupaftercamera = popupafterfull = popupnoframe = popupreturn
 
 
 def camera_tile():

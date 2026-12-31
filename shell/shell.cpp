@@ -218,7 +218,7 @@ public:
     if (last.layoutState == 4) {
       view->quickWindow()->update();
     } else if (last.layoutState == 3 && last.width > 0 && last.height > 0) {
-      LOG("[view] camera ended, video resumed in tile: requesting full view once");
+      LOG("[view] system view ended, video resumed in tile: requesting full view once");
       sysui->requestFullScreenView();
       watch();                                         /* a grant may also arrive without a widget signal */
     }

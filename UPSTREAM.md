@@ -1,6 +1,14 @@
-# Northline 0.4.35 integration notes
+# Northline 0.4.36 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.36 · Sensus messages
+
+[CarPlay Core #7](https://github.com/nis057489/Sensus-CarPlay-Core/pull/7) and [iPlayView #154](https://github.com/ZsomborRajki/iPlayView/pull/154) describe a Sensus message that sends a fullscreen player to its Home tile. On both simulated IHU 3.2 profiles, 0.4.35 resumed video there without asking to expand. The new ARM test models a message appearing over live fullscreen video, the tile opening about 1.2 seconds later and the message clearing while the tile remains open.
+
+Northline now remembers the transition only if it observes both layouts during the message. It reuses the existing five-second video recovery window and asks once after fresh video resumes. It leaves a delayed Home transition alone and skips retries, startup, waiting for a phone and attempts to bring a closed app forward. A camera or call interrupting this sequence cancels the message return. There is no change to the phone session or DIM configuration.
+
+Thirteen ARM scenarios cover recovery, refusal, Home timing, calls, camera, display off, closure, unplugging, missing video and a return to fullscreen before playback resumes. If someone presses Home while the message is up, Sensus can report the same transition. The emulator cannot distinguish those events or verify physical menu timing. The vehicle test hold remains in effect.
 
 ## 0.4.35 · Receiver and window cleanup
 
