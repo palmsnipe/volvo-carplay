@@ -44,8 +44,13 @@ def decoder(tc, flags, out):
     objdir = os.path.join(out, "obj-h264")
     shutil.rmtree(objdir, ignore_errors=True)
     os.makedirs(objdir)
+    # Apply the map decoder change to a temporary copy, as for core32 below.
+    source = Path(objdir) / "decoder.c"
+    shutil.copyfile(Path(soft) / "decoder.c", source)
+    subprocess.run(["git", "apply", "--no-index", "--directory=build/obj-h264",
+                    "core/map-decoder.patch"], cwd=HERE, check=True)
     return compile_all(tc.cc, ["-I" + soft, "-I" + os.path.join(soft, "libc"), "-I" + ff] + [f for f in flags if not f.startswith("-W")]
-                       + "-w -std=c11 -fno-math-errno -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split(), sources + [os.path.join(soft, "decoder.c"), os.path.join(soft, "back.S")], objdir)
+                       + "-w -std=c11 -fno-math-errno -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split(), sources + [str(source), os.path.join(soft, "back.S")], objdir)
 
 
 def program(app, conf, out):

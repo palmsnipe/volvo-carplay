@@ -232,3 +232,7 @@ Northline 0.4.33, 2026-12-31. Changes by palmsnipe.
 First frame touch timing informed by nis057489's CarPlay Core fix.
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/745040d09d05e9fb8e56a049888e3051c61e8cd3
 https://github.com/nis057489/Sensus_Fullscreen_Carplay/pull/20
+
+Northline 0.4.34, 2026-12-31. Changes by palmsnipe.
+Software map decoder register alignment informed by tykim3493's Sensus Play 2.2.20.
+https://github.com/tykim3493/SPAppstore-KR/commit/a3dc6499bb588afb6118a1d65737d535af14d8ae

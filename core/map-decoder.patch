@@ -1,0 +1,10 @@
+--- a/decoder.c
++++ b/decoder.c
+@@ -231,5 +231,6 @@
+ extern const FFCodec ff_h264_decoder;
+ static AVCodecContext *context;
+ static AVFrame *shown;
+-static unsigned mark[32];
++/* back.S saves ten words, then eight 64-bit registers at mark + 40 bytes. */
++_Alignas(8) static unsigned mark[32];
+ static int marked;

@@ -1,6 +1,14 @@
-# Northline 0.4.33 integration notes
+# Northline 0.4.34 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.34 · Driver map alignment
+
+[tykim3493’s Sensus Play 2.2.20](https://github.com/tykim3493/SPAppstore-KR/tree/a3dc6499bb588afb6118a1d65737d535af14d8ae/sources) aligned the register buffer in `h264/decoder.c`. Northline applies the same eight-byte alignment with C11 `_Alignas` to a temporary copy. The pinned Core checkout and FFmpeg sources stay unchanged. We kept the existing camera, call, startup and video queue handling. The Sensus Play background guard assumes a separate launcher that continues to run when the view closes.
+
+The ARM test `mapalign` watches the store in `soft_mark` in the packaged executable. The assembly saves ten 32-bit words before it saves D8 through D15. Those 40 bytes preserve the alignment of the buffer. Across 20 map frames we observed 21 saves starting at 0xDD07C on 0.4.33 and 0xDD080 on 0.4.34. The final frame decoded in both builds. The test checks eight-byte alignment regardless of where the linker puts the buffer. Only this particular build also puts the 64-byte register block on a 64-byte boundary.
+
+These measurements establish memory layout only. They do not show that the previous layout caused faults, that frame rate improved, or that the reported vehicle reboots have been resolved.
 
 ## 0.4.33 · First tap
 

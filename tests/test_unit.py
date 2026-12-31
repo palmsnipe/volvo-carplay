@@ -59,6 +59,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
                 "exitunreadable", "exitunreadable_new", "exitstock", "exitstock_new"))
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
+STORIES.append("mapalign")
 STORIES.extend(("firsttap", "firsttap_new", "firstcamera", "firstcall"))
 STORIES.extend(("idlework", "idlework_new", "briefreturn", "briefreturn_new"))
 STORIES.extend(("idlebeat", "idlebeat_new", "beatdenied", "beatreturn", "beatcycle", "beatconnect"))
@@ -3512,6 +3513,30 @@ def maprecoverzero():
 def mapkeys():
     map_on(30, paired=0, pictures=20); advance(2500)
     check("an iPhone with the older kind of key", props["dim"] == 5 and look_at(19) < 4, (props, look_at(19)))
+
+
+def mapalign():
+    """Watch the software decoder save the eight 64-bit registers in back.S."""
+    # soft_mark saves ten words before vstmia r0, {d8-d15}.
+    signature = bytes.fromhex("ec46 a0e8f05f 80ec108b 0020 7047")
+    image = uc.mem_read(base, struct.unpack_from("<I", exe, opt + 56)[0])
+    check("one soft_mark in the packaged executable", image.count(signature) == 1)
+    save = base + image.index(signature) + 6
+    targets = []
+
+    def watch(_uc, _pc, _size, _):
+        targets.append(arg(0))
+
+    uc.hook_add(UC_HOOK_CODE, watch, begin=save, end=save)
+    map_on(30, pictures=20)
+    check("twenty map frames sent", until(lambda: Dim.given == 20, 4000))
+    advance(500)
+    check("final frame decoded", look_at(19) < 4, look_at(19))
+    if VERBOSE:
+        print("D8-D15 saves", len(targets), sorted(set(hex(a) for a in targets)))
+    check("registers saved on each decode", len(targets) >= 20, len(targets))
+    check("64-bit saves start on eight-byte boundaries", all(a % 8 == 0 for a in targets),
+          sorted(set(hex(a) for a in targets)))
 
 
 def mapread():

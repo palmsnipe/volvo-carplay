@@ -1,3 +1,9 @@
+## 0.4.34
+
+- Align register saves in the optional driver map decoder, following tykim3493’s Sensus Play 2.2.20.
+- Keep DIM off by default, audio priority 0 and existing camera and call priority.
+- Bench testing only. Vehicle reboot reports remain unresolved.
+
 ## 0.4.33
 
 - Fix a missed first tap as fullscreen opens.
