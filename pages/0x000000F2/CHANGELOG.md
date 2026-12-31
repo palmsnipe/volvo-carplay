@@ -1,3 +1,9 @@
+## 0.4.37
+
+- Keep the driver map setting after repeated short connections that successfully show the map.
+- Keep the protection against failed connections and interrupted starts. A previously disabled map stays off.
+- Bench testing only. DIM remains optional and media priority stays at 0.
+
 ## 0.4.36
 
 - Ask once to return to fullscreen if Sensus moves live CarPlay into the tile during a message.

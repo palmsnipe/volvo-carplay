@@ -1,6 +1,14 @@
-# Northline 0.4.36 integration notes
+# Northline 0.4.37 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.37 · Short driver map connections
+
+[CarPlay Core 2aece26f](https://github.com/nis057489/Sensus-CarPlay-Core/commit/2aece26fdbdfb0b088acca18300fde9b63373eed) by nis057489 identified a connection counter shared by short sessions. A [CarPlay Full report](https://github.com/aaayd/SPAppstore-Repo/pull/31) describes a wireless symptom on IHU 3.0. We reproduced the counter problem with simulated cable connections on the DIM-capable IHU 3.2 profile. The original symptom has no confirmed cause.
+
+Northline 0.4.36 disabled DIM on the fourth attempt at both 30 and 60 fps. Now a live map with the map display active and the phone fully connected clears the in-memory failure count. A pending connection alone cannot clear it. The persistent guard for interrupted starts keeps its original 20-second timing and normal exit cleanup.
+
+The ARM tests `mapshort` and `mapshort60` each check five short connections, the selected rate, the startup marker and a clean exit. `mapbriefempty` and `mapbriefpending` check that repeated attempts without map data or without a completed connection still switch DIM off. These tests do not establish what the physical cluster displays. No change to wireless support, map layout, camera or call priority.
 
 ## 0.4.36 · Sensus messages
 

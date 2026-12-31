@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.4.24",
+    "versionCode": 28,
+    "url": "packages/0x000000F2-0.4.24.zip",
+    "size": 431505,
+    "sha256": "73c0b417ac86ca4280e0354ca0592c4f7deeadbf031c30165fd761d9dcea9988",
+    "ihu": [
+      "3.2"
+    ]
+  },
+  {
     "version": "0.4.23",
     "versionCode": 27,
     "url": "packages/0x000000F2-0.4.23.zip",

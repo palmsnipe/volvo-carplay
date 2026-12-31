@@ -289,7 +289,15 @@
 +  if (now - here_at >= 1000) { here_at = now; here(1); }
    int phone = session == 3 || session == 4;
    if (phone_was && !phone) {                           /* a pulled cable does not end the stream inside: it waits on */
-@@ -349,8 +381,11 @@
+@@ -342,4 +374,7 @@
+     was = is;
+     int live = stream && frames && !need_key && !map_failed && !slow;
++    /* Core 2aece26f. A short working session breaks the failure streak.
++     * Keep the persistent startup guard on its own 20-second timer. */
++    if (live && session == 4 && display_state == DISPLAY_MAP) tries = 0;
+     dim_state = stream && map_failed ? DIM_NO_DECODER : slow ? DIM_TOO_SLOW : !phone && !stream ? DIM_WAITS : told != dim_rate || (stream && over) ? DIM_REPLUG : live ? DIM_LIVE : (stream && wants_key) || now - since < 20000 ? DIM_ASKED : DIM_NONE;
+     if (live && display_state <= 0 && (display_state != DISPLAY_NONE || !drawn_at || now - drawn_at > 10000)) { drawn_at = now | 1; display_show(1); }
+@@ -349,8 +384,11 @@
    look_at_middle(now);
    if (stream && slow < 2 && now - taken >= 8) { taken = now; take(now); }
 -  ask_for_key(now, session);

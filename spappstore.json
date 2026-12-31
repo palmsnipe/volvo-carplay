@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.36",
-      "versionCode": 40,
-      "summary": "Bench testing only. Restore fullscreen once after a Sensus message moves live video to the tile. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.37",
+      "versionCode": 41,
+      "summary": "Bench testing only. Keep the driver map setting after short working connections. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.36.zip",
-      "size": 433829,
-      "sha256": "7f50ec94c7d1d256d1d45a239a5d544d79acad3cd457a71e7c70dd1dc0bd1e32",
+      "url": "packages/0x000000F2-0.4.37.zip",
+      "size": 433917,
+      "sha256": "a6e5a07a3d3c58f1f5844dce33f12a106106808eccf4c0562699c88f12aacf0a",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.36",
+          "versionCode": 40,
+          "url": "packages/0x000000F2-0.4.36.zip",
+          "size": 433829,
+          "sha256": "7f50ec94c7d1d256d1d45a239a5d544d79acad3cd457a71e7c70dd1dc0bd1e32",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.35",
           "versionCode": 39,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.25.zip",
           "size": 431962,
           "sha256": "7aef327933681585064f0ccea785bda84e3d9f7c071b5c104429c374be519f75",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.24",
-          "versionCode": 28,
-          "url": "packages/0x000000F2-0.4.24.zip",
-          "size": 431505,
-          "sha256": "73c0b417ac86ca4280e0354ca0592c4f7deeadbf031c30165fd761d9dcea9988",
           "ihu": [
             "3.2"
           ]

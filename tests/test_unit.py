@@ -60,6 +60,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
 STORIES.append("mapalign")
+STORIES.extend(("mapshort", "mapshort60", "mapbriefempty", "mapbriefpending"))
 STORIES.extend(("popupreturn", "popupreturn_new", "popuphome", "popuplater", "popupcall",
                 "popupcamera", "popupoff", "popupclosed", "popupunplug", "popuprestored",
                 "popupaftercamera", "popupafterfull", "popupnoframe"))
@@ -3831,6 +3832,39 @@ def maptaken():
     press(4, 0); advance(500); check("off: the display is as it was", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, hex(Dim.shown()))
 
 
+def mapshort():
+    """Core 2aece26f. Reconnect the cable before the 20-second startup guard clears."""
+    rate = 60 if STORY == "mapshort60" else 30
+    saved = HOME + "data\\dim-" + str(rate)
+    put(saved)
+    Dim.begin(); start(); place(4); Dim.server(); advance(1000)
+    success = STORY in ("mapshort", "mapshort60")
+    for attempt in range(5 if success else 4):
+        if STORY == "mapbriefempty": Dim.info()
+        else: Dim.connect(pictures=6)
+        if STORY == "mapbriefpending": Car.put(Car.SESSION, 3)
+        else: Car.connect()
+        advance(1800)
+        if props["dim"] == -1: break
+        if STORY != "mapbriefempty":
+            check("short session draws a map", props["dim"] == 5 and
+                  Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (attempt, props))
+        check("the startup guard remains armed", os.path.exists(real(HOME + "data\\map-try")), attempt)
+        Dim.alive = False; Car.unplug(); advance(4100); Dim.server(); advance(300)
+    if success:
+        check("five short working connections keep the chosen map rate",
+              attempt == 4 and now_is("dim", "dimRate") == (1, rate) and os.path.exists(real(saved)),
+              (attempt, props, the_log()[-500:]))
+        end_it()
+        check("clean exit clears the startup guard", not os.path.exists(real(HOME + "data\\map-try")))
+    else:
+        check("four attempts without a connected phone and live map still disable DIM",
+              attempt == 3 and props["dim"] == -1 and not os.path.exists(real(saved)), (attempt, props))
+
+
+mapshort60 = mapbriefempty = mapbriefpending = mapshort
+
+
 def maptries():
     put(HOME + "data\\key-try"); put(HOME + "data\\dim-60"); Dim.begin(); start(); place(4); Dim.server(); advance(1000)
     check("the last start ended while it asked for a whole picture: noted, so it does not ask", os.path.exists(real(HOME + "data\\key-bad")) and not os.path.exists(real(HOME + "data\\key-try")))
@@ -4086,6 +4120,10 @@ if STORY in ("touchmissing", "touchdll", "touchobject", "touchcancel"):
     expected = (expected + ["[touch] input unavailable"]) * count
     check("only the expected touch failures were logged",
           len(errors) == len(expected) and all(e in line for e, line in zip(expected, errors)), errors)
+    errors = []
+if STORY in ("mapbriefempty", "mapbriefpending"):
+    check("only the expected DIM shutdown was logged",
+          len(errors) == 1 and "[map] turned off: -1" in errors[0], errors)
     errors = []
 if STORY == "exitbusy":
     check("only the injected display timeout was logged",

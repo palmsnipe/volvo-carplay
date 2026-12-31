@@ -247,3 +247,7 @@ Northline 0.4.36, 2026-12-31. Changes by palmsnipe.
 Sensus message timing and fullscreen recovery informed by ZsomborRajki's iPlayView and alew3's work on CarPlay Core.
 https://github.com/ZsomborRajki/iPlayView/pull/154
 https://github.com/nis057489/Sensus-CarPlay-Core/pull/7
+
+Northline 0.4.37, 2026-12-31. Changes by palmsnipe.
+Driver map retry logic and regression scenarios adapted from nis057489's Sensus CarPlay Core (GPL-2.0).
+https://github.com/nis057489/Sensus-CarPlay-Core/commit/2aece26fdbdfb0b088acca18300fde9b63373eed
