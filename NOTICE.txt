@@ -251,3 +251,7 @@ https://github.com/nis057489/Sensus-CarPlay-Core/pull/7
 Northline 0.4.37, 2026-12-31. Changes by palmsnipe.
 Driver map retry logic and regression scenarios adapted from nis057489's Sensus CarPlay Core (GPL-2.0).
 https://github.com/nis057489/Sensus-CarPlay-Core/commit/2aece26fdbdfb0b088acca18300fde9b63373eed
+
+Northline 0.4.38, 2026-12-31. Changes by palmsnipe.
+Startup, decoder shutdown and menu synchronization tests and fixes informed by mabdelhafizstudio's MoudLabs.Borealis desktop audit.
+https://github.com/mabdelhafizstudio/MoudLabs.Borealis/blob/17f046fd6ad22f3701d8739ce7dcde9b9353e84e/docs/stability.md

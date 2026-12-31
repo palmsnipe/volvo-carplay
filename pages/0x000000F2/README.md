@@ -2,6 +2,10 @@
 
 **Bench testing only. Postpone in-car testing.** A 2019 XC40 owner running Lysview 0.1.0 reported a head-unit reboot and later loss of engine and instrument display operation following repeated Park Assist alerts. An XC60 owner using Lysview 2.1.0 reported reboots around camera dismissal and while stopped without pressing Home on IHU 3.2. Both causes remain unknown. Northline uses related code.
 
+## Startup and shutdown
+
+Northline waits for a working page and checks access before using CarPlay. Startup can take longer. A missing Sensus interface can leave the tile blank. Closing now allows more time for picture copies and menu replies. Vehicle reboot reports remain unresolved.
+
 ## Short connections
 
 A short connection with an active driver map now clears the failed attempt count. A previously disabled map stays off until you select a rate again. Startup safeguards remain active.
@@ -52,7 +56,7 @@ When closing or returning to factory CarPlay, Northline now leaves replaced, unr
 
 ## Media priority test
 
-0.4.37 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. The comparison builds 0.4.19 and 0.4.20 are archived on GitHub. All versions currently listed here use priority 0.
+0.4.38 keeps media priority 0 from 0.4.20. Opening Northline may interrupt FM. Check for the native song title over fullscreen Maps after changing tracks. No new banner is built in. The comparison builds 0.4.19 and 0.4.20 are archived on GitHub. All versions currently listed here use priority 0.
 
 ## Wired CarPlay for Sensus IHU 3.2
 

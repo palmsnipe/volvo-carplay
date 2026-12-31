@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.19 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.38 on 2026-12-31. See NOTICE.txt.
 /* main.cpp - the program of the example, and of every app that has no sources of its own. QtArbiter starts it when the tile is opened.
  *
  * It registers with the unit under the ID on its command line (args.h), shows qml\main.qml with the unit's own Qt 5.1, answers
@@ -37,8 +37,6 @@ extern "C" int ihu_main(void)
   wsprintfW(qdir, L"%sqml", dir);
   wsprintfW(path, L"%s\\main.qml", qdir);
 
-  carplay_start();                                         /* before Qt, which takes up to ten seconds while the unit starts: the iPhone may connect meanwhile */
-
   /* Qt objects live for the whole process: allocated generously, never freed */
   qInstallMessageHandler(on_qt_message);
   new (ihu_alloc(1024)) QGuiApplication(args.argc, args.argv, 0x050100);
@@ -64,12 +62,12 @@ extern "C" int ihu_main(void)
     wsprintfW(path, L"%s\\Recovery.qml", qdir);
     view->setSource(QUrl::fromLocalFile(qs(path)));
   }
-  shell_qml_loaded(shell, recovery);
+  bool started = shell_qml_loaded(shell, recovery);
   LOG("[view] entering the event loop");
   int rc = QGuiApplication::exec();
   if (!rc) shell_check_frame(shell);
   bench_exit();
-  carplay_end();
+  if (started) carplay_end();
   LOG("[view] exit %d", rc);
   log_sync();
   return rc;

@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.23 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.38 on 2026-12-31. See NOTICE.txt.
 /* carplay.c - the phone's CarPlay picture in full view, from the unit's own programs.
  *
  * The unit's DiPO.exe talks to the iPhone. It tells the phone how large the picture may be, puts the H.264 it gets into shared memory
@@ -122,10 +122,12 @@ static int alone(void)
   if (mine) return 1;
   HANDLE unit = LoadLibraryW(L"coredll.dll");          /* asked for by name: no app that ran in a car has needed it, and an app that needs what is not there does not start */
   void (*clear)(DWORD) = unit ? GetProcAddressW(unit, L"SetLastError") : 0;
-  if (!clear) return 1;                                /* an old 183 would look like another app */
+  if (!clear) return -1;                               /* cannot distinguish a stale error */
   clear(0);
   HANDLE h = CreateMutexW(0, 0, L"CarPlayCoreOwner");
-  if (h && GetLastError() == 183) { CloseHandle(h); return 0; }
+  if (!h) return -1;
+  DWORD error = GetLastError();
+  if (error) { CloseHandle(h); return error == 183 ? 0 : -1; }
   mine = h;
   return 1;
 }
@@ -241,8 +243,17 @@ static int say(u32 what)
     if (!ours) continue;
     u32 t = GetTickCount();
     while (calls->state < 3 && GetTickCount() - t < 2000) Sleep(1);
+    /* The receiver can publish DONE before it resets its event and
+     * unlocks. Use the remaining reply budget for the lock as well.
+     * Never change the queue or signal completion without ownership. */
+    u32 elapsed = GetTickCount() - t;
+    DWORD acquired = WaitForSingleObject(calls_lock, elapsed < 2000 ? 3000 - elapsed : 1000);
+    if (acquired != 0) {
+      if (acquired == 0x80) ReleaseMutex(calls_lock); /* abandoned */
+      LOGE("[car] menu reply lock unavailable: %u", acquired);
+      return 0;
+    }
     state = calls->state;
-    WaitForSingleObject(calls_lock, 1000);             /* it has the lock until it has cleared the event for the wait after its answer */
     calls->state = FREE;
     ReleaseMutex(calls_lock);
     SetEvent(calls_event);
@@ -1059,7 +1070,13 @@ static DWORD worker(void *unused)
         if (searched && now - searched < 2000) continue;
         searched = now | 1;
         if ((carplay_link < 0 && carplay_link != LINK_RIVAL) || !(dipo_id = programs())) continue;
-        if (rival || !alone()) { if (carplay_link != LINK_RIVAL) LOG("[car] another app shows CarPlay in this way already: nothing is changed"); carplay_link = LINK_RIVAL; continue; }
+        int exclusive = rival ? 0 : alone();
+        if (exclusive < 0) {
+          LOG("[car] cannot confirm exclusive access, leaving factory CarPlay alone");
+          carplay_link = LINK_CLOSED;
+          continue;
+        }
+        if (!exclusive) { if (carplay_link != LINK_RIVAL) LOG("[car] another app shows CarPlay in this way already: nothing is changed"); carplay_link = LINK_RIVAL; continue; }
         dipo = open_process(0, 0, dipo_id);
         if (!dipo) dipo = open_process(0x1F0FFF, 0, dipo_id);
         LOG("[car] DiPO.exe is process %x, handle %x, error %u", dipo_id, (u32)dipo, dipo ? 0 : GetLastError());

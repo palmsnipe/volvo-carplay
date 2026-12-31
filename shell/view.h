@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.19 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.38 on 2026-12-31. See NOTICE.txt.
 /* view.h - what the C++ files of the example share */
 #pragma once
 #include "qt_min.h"
@@ -15,6 +15,6 @@ extern const QMetaObject *const qobject_meta_import __asm__("__imp_?staticMetaOb
 /* shell.cpp */
 class ViewShell;
 ViewShell *shell_start(QQuickView *view);            /* before the QML is loaded */
-void shell_qml_loaded(ViewShell *shell, bool recovery);             /* after it */
+bool shell_qml_loaded(ViewShell *shell, bool recovery);  /* true if the receiver worker started */
 void shell_check_frame(ViewShell *shell);
 bool shell_plain();                                  /* before the window is made: whether to try it without anti-aliasing */

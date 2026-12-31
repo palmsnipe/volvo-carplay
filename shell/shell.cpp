@@ -1,4 +1,4 @@
-// Modified by palmsnipe for Northline 0.4.22 on 2026-12-30. See NOTICE.txt.
+// Modified by palmsnipe for Northline 0.4.38 on 2026-12-31. See NOTICE.txt.
 /* shell.cpp - the app's dealings with the unit's HMI: where on the screen it may draw, and when. Also what goes
  * between the page (qml/) and the rest: the buttons, and how things stand.
  *
@@ -227,7 +227,7 @@ public:
   /* command(int what, int value) of main.qml */
   void onCommand(void **a)
   {
-    if (!a || !a[1] || !a[2]) return;
+    if (!loaded || recoveryPage || !a || !a[1] || !a[2]) return;
     int what = *(int *)a[1], v = *(int *)a[2];
     if (what != 3) LOG("[view] command %d, %d", what, v);
     if (what == 1) carplay_resize();
@@ -248,13 +248,6 @@ public:
     loaded = true;
     startBeat();
     if (!beat) LOG("[view] fast timer unavailable, using the layout timer");
-    if (!sysui) {                                      /* no way to ask the unit: just show it */
-      last.x = 10; last.y = 56; last.width = 748; last.height = 856; last.layoutState = 4;
-      place(last);
-      render(true);
-      if (!beat) watch();
-      return;
-    }
     applyLayout();
     watch();
   }
@@ -573,12 +566,14 @@ ViewShell *shell_start(QQuickView *view)
   shell_meta.d.superdata = qobject_meta_import;
   ViewShell *shell = new (ihu_alloc(sizeof(ViewShell) + 64)) ViewShell(view, sysui);
   the_shell = shell;
+  if (!sysui) return 0;
   if (link_signal(shell, "2came()", shell, "1onPicture()", "a new picture", Qt::QueuedConnection)) video_came = picture_came;      /* queued: from the decoder's thread to the window's */
   link_signal(view->object(), "2frameSwapped()", shell, "1onFrame()", "frameSwapped");
   if (screen_start()) link_signal(view->object(), "2afterRendering()", shell, "1onDraw()", "afterRendering", Qt::DirectConnection);
-  if (sysui) {
-    link_signal(sysui->object(), "2notifyWillSetWidgetState()", shell, "1onWill()", "notifyWillSetWidgetState");
-    link_signal(sysui->object(), "2notifyDidSetWidgetState()", shell, "1onDid()", "notifyDidSetWidgetState");
+  {
+    bool will = link_signal(sysui->object(), "2notifyWillSetWidgetState()", shell, "1onWill()", "notifyWillSetWidgetState");
+    bool did = link_signal(sysui->object(), "2notifyDidSetWidgetState()", shell, "1onDid()", "notifyDidSetWidgetState");
+    if (!will || !did) return 0;
     SystemUI_StartUpInfo st = sysui->requestGetStartUpInformation();
     LOG("[view] start-up info: resume=%u category=%u audio=%u", st.isResume, st.appCategory, st.audioPriority);
     sysui->requestSwitchImageOperationOnTile(true);
@@ -587,20 +582,31 @@ ViewShell *shell_start(QQuickView *view)
 }
 
 /* A frame may have swapped just before exec() returned, before the next timer. */
-void shell_check_frame(ViewShell *shell) { shell->reportFirstFrame(); }
+void shell_check_frame(ViewShell *shell) { if (shell) shell->reportFirstFrame(); }
 
-void shell_qml_loaded(ViewShell *shell, bool recovery)
+bool shell_qml_loaded(ViewShell *shell, bool recovery)
 {
+  if (!shell) {
+    LOG("[view] missing system UI or layout signals, keeping the window hidden");
+    return false;
+  }
   QObject *root = reinterpret_cast<QObject *>(shell->view->rootObject());
   if (!root) {
     LOG("[view] Recovery.qml failed, keeping the window hidden");
-    return;
+    return false;
   }
   if (recovery) {
     LOG("[view] Recovery.qml loaded");
-  } else {
-    link_signal(root, "2fullScreenAsked()", shell, "1onFull()", "fullScreenAsked");
-    link_signal(root, "2command(int,int)", shell, "1onCommand()", "command");
+    shell->start(true);
+    return false;
   }
-  shell->start(recovery);
+  if (!link_signal(root, "2fullScreenAsked()", shell, "1onFull()", "fullScreenAsked") ||
+      !link_signal(root, "2command(int,int)", shell, "1onCommand()", "command")) {
+    LOG("[view] incomplete page controls, keeping the window hidden");
+    return false;
+  }
+  // Only a working page with both layout callbacks may start projection.
+  carplay_start();
+  shell->start(false);
+  return true;
 }

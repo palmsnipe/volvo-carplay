@@ -1,3 +1,9 @@
+## 0.4.38
+
+- Wait for Sensus layout and page controls. Leave factory CarPlay alone when exclusive access is uncertain.
+- Wait for the decoder reader to finish and check menu lock ownership before clearing a reply.
+- Bench testing only. Startup may take longer. DIM stays off by default and media priority stays at 0.
+
 ## 0.4.37
 
 - Keep the driver map setting after repeated short connections that successfully show the map.

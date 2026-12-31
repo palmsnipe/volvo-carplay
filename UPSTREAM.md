@@ -1,6 +1,17 @@
-# Northline 0.4.37 integration notes
+# Northline 0.4.38 integration notes
 
 Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.38 · Startup and shutdown
+
+The [MoudLabs.Borealis stability audit](https://github.com/mabdelhafizstudio/MoudLabs.Borealis/blob/17f046fd6ad22f3701d8739ce7dcde9b9353e84e/docs/stability.md) by mabdelhafizstudio prompted four independent checks against the packaged Northline 0.4.37 executable. All 14 added ARM scenarios failed on that build and passed on 0.4.38. The tests simulate faults and timing on a desktop.
+
+* Without the system UI, either layout callback or either required page signal, the window stays hidden and the CarPlay worker stays stopped. The recovery page can still explain a QML load failure when layout services work. An early phone connection can now precede fullscreen preparation. A real cold start still needs verification.
+* If Northline cannot create the shared owner mutex or distinguish a new handle from an existing one, it leaves the receiver alone. The check only covers cooperating players.
+* A simulated 800 ms picture copy outlasted the old 500 ms shutdown wait. The decoder thread now waits for its last reader. The outer close timeout remains bounded. A stalled reader can delay resource cleanup indefinitely.
+* With a simulated 1.2 second delay before the menu unlocked, Northline previously attempted to release an unowned lock. It now uses the remaining reply time to acquire the lock and leaves the queue alone if that fails. A stuck menu can still prevent a complete handoff.
+
+These checks cannot establish the cause of the reported reboots or guarantee recovery after a hang. Camera and call priority, the DIM default and media priority are unchanged.
 
 ## 0.4.37 · Short driver map connections
 
@@ -146,7 +157,7 @@ Run the catalog tests to compare the published ZIPs. The category remains 3 and 
 
 [mazzarin’s Stormbreaker 0.1.15](https://github.com/mazzarin/sensus-apps/commit/4d424b5faa1b759de19e38ea9463a62563e94aed) suggested using a small, independent Qt Quick page if the main page fails. In the offline XC40 profile we removed Key.qml from a temporary copy of 0.4.18. Qt rejected the main page. The app showed an empty window and logged a first frame even though there was no root item.
 
-Northline tries Recovery.qml once on the same view. It uses only Qt Quick 2.0. The shell supplies the layout and skips the usual page commands, touch placement, video presentation and automatic fullscreen request. If both loads fail, the window stays hidden. The normal receiver startup still begins before Qt loads the page. This change cannot undo that startup or repair an installation. It includes no automatic startup, reconnection or network reporting from Stormbreaker.
+Northline tries Recovery.qml once on the same view. It uses only Qt Quick 2.0. The shell supplies the layout and skips the usual page commands, touch placement, video presentation and automatic fullscreen request. If both loads fail, the window stays hidden. Through 0.4.37 the normal receiver started before Qt loaded the page. Version 0.4.38 changes that order. This change cannot undo that startup or repair an installation. It includes no automatic startup, reconnection or network reporting from Stormbreaker.
 
 ## 0.4.18 · Edge gestures and video memory
 

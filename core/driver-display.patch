@@ -358,10 +358,18 @@
 +  }
    if (soft.room < n + SOFT_PADDING) {
      if (soft.in) ihu_free(soft.in);
-@@ -212,4 +222,5 @@
+@@ -212,4 +222,13 @@
    if (at_state == STATE_IDLE) go_to(STATE_LOADED, "loaded");
    lock_in(&lk); picture_mode = 0; lock_out(&lk);
-+  for (int i = 0; taking && i < 500; i++) Sleep(1);    /* a copy, or in the map's the wait before it: both end by themselves */
++  /* picture_mode is off. Only the current reader can still hold a
++   * buffer. Wait here on the decoder thread, never free it on a timer.
++   * The outer video_closed wait stays bounded if the reader stalls. */
++  for (u32 wait = 0; ; wait++) {
++    lock_in(&lk); int busy = taking; lock_out(&lk);
++    if (!busy) break;
++    if (wait == 500) LOG("[video] waiting for the last picture copy");
++    Sleep(1);
++  }
    for (int i = 0; i < MOST; i++) {
      if (in_all[i]) dec->release(dec, first_port, in_all[i]);
 @@ -357,18 +368,24 @@

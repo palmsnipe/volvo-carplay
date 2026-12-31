@@ -60,6 +60,7 @@ STORIES.extend(("exitreplaced", "exitreplaced_new", "exitunknown", "exitunknown_
 STORIES.extend(("fullturn", "fullturn_new", "fulllate", "fullwatch"))
 STORIES.extend(("mapretain", "mapretainfirst", "mapretainsecond", "mapretainboth", "mapretainfactory", "mapretainflags", "mapretainzero", "maprecoverzero"))
 STORIES.append("mapalign")
+STORIES.extend(('noivi', 'nowill', 'nodid', 'nocmd', 'nofull', 'noowner', 'noclear', 'slowcopy', 'slowack', 'slowackexit', 'noivi_new', 'nodid_new', 'noowner_new', 'slowack_new'))
 STORIES.extend(("mapshort", "mapshort60", "mapbriefempty", "mapbriefpending"))
 STORIES.extend(("popupreturn", "popupreturn_new", "popuphome", "popuplater", "popupcall",
                 "popupcamera", "popupoff", "popupclosed", "popupunplug", "popuprestored",
@@ -363,12 +364,14 @@ def on_call(_uc, at, _size, _):
     elif n == "LocalFree": spare.setdefault(sizes.pop(arg(0)), []).append(arg(0))
     elif n == "memcpy":
         uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2))))
-        return Copy.row(arg(1)) if STORY in ("copying", "copydirect") and arg(2) == 748 and not in_call else None
+        return Copy.row(arg(1)) if STORY in ("copying", "copydirect", "slowcopy") and arg(2) == 748 and not in_call else None
     elif n == "Sleep": return pause("Sleep", now + max(1, arg(0)))
     elif n == "CreateEventW" and STORY == "menuevent" and not getattr(Car, "event_failed", False) and arg(3) and wstr(arg(3)) == "UI_FUNCDB_SERVER_FUNCWAIT_07":
         Car.event_failed = True
         r = 0
     elif n == "CreateEventW": r = handle("event " + (wstr(arg(3)) if arg(3) else "")); events[r] = bool(arg(2))
+    elif n == "CreateMutexW" and STORY == "noowner" and arg(2) and wstr(arg(2)) == "CarPlayCoreOwner":
+        r = 0; last_error = 8
     elif n == "CreateMutexW": r = handle("mutex " + (wstr(arg(2)) if arg(2) else "")); last_error = 183 if arg(2) and wstr(arg(2)) in owned else 0
     elif n == "ReleaseMutex": held.remove(files[arg(0)]); r = 1
     elif n == "EventModify":
@@ -489,6 +492,9 @@ def on_call(_uc, at, _size, _):
     elif n == "LoadLibraryW" and wstr(arg(0)) == "IPILib.dll" and TouchFault.kind == "dll":
         TouchFault.attempts += 1
         r = 0
+    elif n == "LoadLibraryW" and STORY == "noivi" and wstr(arg(0)) == "IVIExtension.dll":
+        r = 0; last_error = 126
+    elif n == "GetProcAddressW" and STORY == "noclear" and wstr(arg(1)) == "SetLastError": r = 0
     elif n == "LoadLibraryW": r = handle(wstr(arg(0)))
     elif n == "GetProcAddressW" and TouchFault.kind == "missing" and wstr(arg(1)).startswith("?NotifyTouchEvent@"):
         TouchFault.attempts += 1
@@ -588,7 +594,12 @@ def on_call(_uc, at, _size, _):
     elif n.startswith("?rootObject"):
         reject = STORY == "pagemissing" or (STORY == "pagefault" and props.get("loads") != ["main.qml", "Recovery.qml"])
         r = 0 if reject else 0x7000F000
-    elif n.startswith("?connect@"): links[cstr(arg(2))[1:]] = (arg(3), cstr(arg(4))[1:], arg(5)); w32(arg(0), 1); r = arg(0)
+    elif n.startswith("?connect@"):
+        name = cstr(arg(2))[1:]
+        reject = {"nowill": "notifyWillSetWidgetState()", "nodid": "notifyDidSetWidgetState()",
+                  "nocmd": "command(int,int)", "nofull": "fullScreenAsked()"}.get(STORY) == name
+        if not reject: links[name] = (arg(3), cstr(arg(4))[1:], arg(5))
+        w32(arg(0), int(not reject)); r = arg(0)
     elif n.startswith("?startTimer"):
         interval = arg(1)
         attempts.append(interval)
@@ -782,7 +793,7 @@ class Car:
             assert u32(q + 16) == 1 and (u32(q + 8), u32(q + 12), u32(q + 20)) == (8, 0, 0), "another function: %s" % [u32(q + 4 * i) for i in range(7)]
             v = u32(q + 24); c.says.append(v); slow, c.slow = c.slow, 0
             c.todo += [lambda: setattr(c, "busy", now + slow), lambda: c.said(v)]; w32(q + 8, 0, 0); w32(q + 16, 4)
-            c.locked = True; soon_done.append((now + 2, c.answered)); return
+            c.locked = True; soon_done.append((now + getattr(Car, "answer_delay", 2), c.answered)); return
         c.woken = False
         while c.todo and now >= c.busy: c.todo.pop(0)()
         c.woken = bool(c.todo)
@@ -2859,6 +2870,41 @@ def sametime():
     check("that is noticed", the_log().count("at the same moment") == 6, the_log().count("at the same moment"))
 
 
+# Startup and handoff cases prompted by the MoudLabs.Borealis desktop audit.
+def noivi():
+    start()
+    check("incomplete UI stays hidden", "window shown" not in the_log(), props)
+    Car.connect(); advance(2800)
+    check("no receiver changes without a usable page", not Car.written and not Car.says and not full_requests,
+          (len(Car.written), Car.says, full_requests))
+
+
+nowill = nodid = nocmd = nofull = noivi
+
+
+def noowner():
+    start(); place(4); Car.connect(); advance(1200); press(2, 1); advance(3400)
+    check("missing ownership proof blocks playback", props["car"] == -1 and not Car.written and not Car.says
+          and not Decoder.comp, (props, len(Car.written), Car.says))
+
+
+noclear = noowner
+
+
+def slowack():
+    connected(); Car.answer_delay = 1200; press(2, 1)
+    check("late menu unlock still allows video", until(lambda: props["live"] == 2, 6000), props)
+    advance(800)
+    check("late reply acknowledged once", Car.says == [3] and not Car.waits and not Car.locked and not u32(Car.QUEUE + 16))
+
+
+def slowackexit():
+    connected(); live(); advance(600); Car.answer_delay = 1200
+    took = exits(); advance(2500)
+    check("late menu unlock during close", 1200 <= took < 5000 and not Car.waits and not Car.locked
+          and not u32(Car.QUEUE + 16), (took, Car.says))
+
+
 def rival():
     owned.append("CarPlayCoreOwner"); start(); place(4); press(1, 1); press(2, 1); advance(3000)
     check("next to another app on this core nothing is touched", now_is("car", "size", "live") == (-3, 0, 0) and not Car.written and not Car.says, (props, Car.written))
@@ -3478,8 +3524,12 @@ def partialmap():
     check("the next complete map can be drawn", until(lambda: len(Dim.led) > 10, 1800), len(Dim.led))
 
 
-def copying():
-    connected(); live(); advance(2500); Copy.hold, then = 40, now
+def slowcopy():
+    copying(800)
+
+
+def copying(hold=40):
+    connected(); live(); advance(2500); Copy.hold, then = hold, now
     while Copy.hold and now - then < 1000: advance(1)
     check("a picture is just being copied", not Copy.hold); press(2, 0); advance(1500)
     check("the stream is stopped meanwhile: nothing is read from memory that the decoder has got back", Decoder.freed == 1 and not Copy.late, (Decoder.freed, Copy.late))
