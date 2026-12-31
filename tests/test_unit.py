@@ -29,6 +29,7 @@ STORIES.extend(("camera", "cameramedia", "cameralayout", "cameralong", "camerara
                 "camerasilentlayout", "camerachanging", "camerasecond"))
 STORIES.extend(("camerahomedismiss", "camerahomelate", "camerahomebounce", "camerahomereopen",
                 "camerahomeafter", "camerahometap"))
+STORIES.extend(("maplog", "mapburst", "maplongburst", "mapcallburst"))
 STORIES.extend(("mappark", "mapcall", "mapdark", "mapchain", "mapwaiting", "mapexit", "mapbudget", "mapbadreply"))
 STORIES.extend(("parking", "ambiguous", "mapcamera", "rate"))
 STORIES.extend(("edgehold", "edgehold_new", "edgewrap", "queueidle", "queueidle_new"))
@@ -3438,6 +3439,43 @@ def maprecoverzero():
 def mapkeys():
     map_on(30, paired=0, pictures=20); advance(2500)
     check("an iPhone with the older kind of key", props["dim"] == 5 and look_at(19) < 4, (props, look_at(19)))
+
+
+def maplog():
+    """Only the driver map is playing, so no center decoder samples appear."""
+    map_on(60, pictures=100)
+    check("received the test map", until(lambda: Dim.given == 100, 9000), Dim.given)
+    advance(500)
+    log = the_log()
+    check("map decoder keeps its performance report", "[video] on the processor: 100 pictures" in log and look_at(99) < 4, props)
+    details = [s.split("[video] ")[1] for s in log.splitlines()
+               if "[video] picture " in s or "[video] map input " in s]
+    check("only three size and timing samples without picture contents",
+          len(details) == 3 and all(re.fullmatch(r"map input %d, \d+ bytes, time \d+" % i, s)
+                                    for i, s in enumerate(details)), len(details))
+
+
+def map_burst(word, duration):
+    """A slow first decode can leave a temporary backlog on the center display."""
+    map_on(30); advance(1200); live()
+    check("driver map ready before interruption", until(lambda: props["dim"] == 5, 3000), props)
+    advance(4000)
+    n = the_log().count("[ring] settings in")
+    Car.menu(word); advance(duration)
+    check("camera or call has priority", props["lent"] == 1 and not full_requests, props)
+    Car.menu(3)
+    check("center video restarts", until(lambda: the_log().count("[ring] settings in") > n, 6000), props)
+    Decoder.delay = 390
+    advance(390)
+    Decoder.delay = 0
+    advance(4000)
+    check("a brief backlog leaves both screens active", now_is("dim", "live") == (5, 2)
+          and "falls behind" not in the_log(), props)
+
+
+def mapburst(): map_burst(0, 2700)
+def maplongburst(): map_burst(0, 6000)
+def mapcallburst(): map_burst(1, 4000)
 
 
 def mapslow():

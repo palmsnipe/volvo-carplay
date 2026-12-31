@@ -1,6 +1,14 @@
-# Northline 0.4.29 integration notes
+# Northline 0.4.30 integration notes
 
-Reviewed 30 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+Reviewed 31 December 2026. Northline is a wired, full-view player for Sensus IHU 3.2. The factory receiver still connects to the phone. Keep one fullscreen player installed. There is no dashboard, new pairing service, automatic startup requirement or firmware image in this project.
+
+## 0.4.30 · Driver map logging
+
+[ediKh3n’s Core fork](https://github.com/ediKh3n/Sensus-CarPlay-Core/commit/d06e8911e6e3fe769028b46bbbc179aa0ebd709b) identified a counter that stayed at zero during software decoding. Northline uses a separate counter for software map input samples. It resets with each new stream and stops at three even when the decoder skips input while waiting for a keyframe. The hardware decoder, log size limits, display resolution and frame rates are unchanged.
+
+The ARM test `maplog` runs the software map without center video. With 100 inputs, 0.4.29 logged 100 picture samples numbered zero. The new build logs three metadata samples and retains the 100-picture timing summary. The last decoded map still matches the reference image within the existing tolerance. This test measures log entries. It cannot predict storage wear or frame rate in a car.
+
+[neexbeast’s Core PR #13](https://github.com/nis057489/Sensus-CarPlay-Core/pull/13) prompted three additional tests. `mapburst`, `maplongburst` and `mapcallburst` delay center decoding for 390 ms after a camera or call interruption. Both versions retain the map in these simulations. Northline already resets the overload timer when a system view interrupts playback. The existing `mapslow` test still checks that sustained overload releases the driver display. No camera or automatic recovery logic changed.
 
 ## 0.4.29 · Interrupted map requests
 

@@ -1,3 +1,9 @@
+## 0.4.30
+
+- Limit software map input logging to three samples per stream. Keep timing summaries and errors.
+- DIM stays off by default. Audio priority remains 0.
+- Bench testing only. Postpone in-car testing. Camera and Park Assist reports remain unresolved.
+
 ## 0.4.29
 
 - Pause driver map requests during a camera or call. Keep retry limits after return.

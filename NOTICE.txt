@@ -210,3 +210,9 @@ Northline 0.4.29, 2026-12-30. Changes by palmsnipe.
 Independent handling of interrupted driver map requests, informed by
 ppftt's mapback experiment for CarPlay Full.
 https://github.com/ppftt/carplay-test/commit/136f3d9946
+
+Northline 0.4.30, 2026-12-31. Changes by palmsnipe.
+Independent software map logging limit informed by ediKh3n's Core fix.
+https://github.com/ediKh3n/Sensus-CarPlay-Core/commit/d06e8911e6e3fe769028b46bbbc179aa0ebd709b
+Camera and call backlog tests informed by neexbeast's report.
+https://github.com/nis057489/Sensus-CarPlay-Core/pull/13

@@ -7,13 +7,13 @@
     {
       "id": "0x000000F2",
       "name": "Northline",
-      "version": "0.4.29",
-      "versionCode": 33,
-      "summary": "Bench testing only. Pause driver map requests during camera and call interruptions. Priority 0 may interrupt FM. See Park Assist warning.",
+      "version": "0.4.30",
+      "versionCode": 34,
+      "summary": "Bench testing only. Smaller driver map logs. DIM off by default. Priority 0 may interrupt FM. See Park Assist warning.",
       "author": "palmsnipe",
-      "url": "packages/0x000000F2-0.4.29.zip",
-      "size": 432740,
-      "sha256": "bb09a295092df216933af47f86157b12cc98db2e66f6a8f52774283d99245cbf",
+      "url": "packages/0x000000F2-0.4.30.zip",
+      "size": 432968,
+      "sha256": "346f13f6976165779532e0564e5243c361a7c713540fdfc9efbdc3ffeefa634a",
       "ihu": [
         "3.2"
       ],
@@ -21,6 +21,16 @@
       "page": "pages/0x000000F2/README.md",
       "changes": "pages/0x000000F2/CHANGELOG.md",
       "versions": [
+        {
+          "version": "0.4.29",
+          "versionCode": 33,
+          "url": "packages/0x000000F2-0.4.29.zip",
+          "size": 432740,
+          "sha256": "bb09a295092df216933af47f86157b12cc98db2e66f6a8f52774283d99245cbf",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.4.28",
           "versionCode": 32,
@@ -127,16 +137,6 @@
           "url": "packages/0x000000F2-0.4.18.zip",
           "size": 429267,
           "sha256": "669c35a4e1552e0e14ca1810cc97521af6761f358fb8c0ec4336fe3c022fdd2d",
-          "ihu": [
-            "3.2"
-          ]
-        },
-        {
-          "version": "0.4.17",
-          "versionCode": 21,
-          "url": "packages/0x000000F2-0.4.17.zip",
-          "size": 429047,
-          "sha256": "b8f34a42ff8d002ca9d27b2228fa66c2082047feb454656c6b932abdbe2805e0",
           "ihu": [
             "3.2"
           ]

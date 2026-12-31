@@ -395,8 +395,33 @@
 +      if (wanted && session == asked) LOGE("[video] the decoder does not take %u bytes: %x", n, e);
        lock_in(&lk); in_free[in_put++ % MOST] = q; lock_out(&lk);
        return 0;
-@@ -451,5 +469,7 @@
+@@ -409,4 +427,7 @@
+   u32 config_n = 0, config_all = 0;
+   int seen = 0, open = 0, bad = 0;
++#ifdef SECOND
++  unsigned map_samples = 0;
++#endif
+   (void)unused;
+   touch_stack(16);
+@@ -423,4 +444,5 @@
+ #ifdef SECOND
+       soft.opened = 0;
++      map_samples = 0;
+ #endif
+       config_n = config_all = 0; open = 0; bad = 0;
+@@ -450,6 +472,18 @@
+         if (slot[i].n <= sizeof config) { memcpy(config, slot[i].p, slot[i].n); config_n = config_all = slot[i].n; } else LOGE("[video] settings too large");
        } else if (open > 0) {
++#ifdef SECOND
++        /* fed counts hardware submissions only. Bound software diagnostics
++         * per stream, even when waiting for a keyframe or retrying a frame. */
++        if (soft.on) {
++          if (map_samples < 3) {
++            LOGD("[video] map input %u, %u bytes, time %u", map_samples, slot[i].n, slot[i].ts);
++            map_samples++;
++          }
++        } else
++#endif
          if (fed < 3 || slot[i].n > 200000) { char h[80]; LOGD("[video] picture %u, %u bytes, time %u: %s", fed, slot[i].n, slot[i].ts, hex_text(h, sizeof h, slot[i].p, slot[i].n, 16)); }
 -        if (give(config, config_n, slot[i].p, slot[i].n, slot[i].ts)) { config_n = 0; bad = 0; } else bad++;
 +        int accepted = give(config, config_n, slot[i].p, slot[i].n, slot[i].ts, seen);
@@ -404,7 +429,7 @@
 +        if (accepted) { config_n = 0; bad = 0; } else bad++;
          if (bad > 3 || broken > 20) {
            LOGE("[video] the decoder is started anew");
-@@ -457,5 +477,12 @@
+@@ -457,5 +491,12 @@
          }
        }
 -      lock_in(&lk); if (seen == asked) slot_out++; lock_out(&lk);
@@ -418,7 +443,9 @@
 +      lock_out(&lk);
      }
    }
-@@ -631,2 +658,26 @@
+@@ -629,4 +670,28 @@
+ }
+
 +/* Northline 0.4.3. Check each OMX output before either copying it or
 + * handing it directly to EGL. An output can be nonempty yet contain only
 + * the brightness plane. Do not signal playback or camera recovery for it.
@@ -445,13 +472,13 @@
 +
  static DWORD taker(void *unused)
  {
-@@ -636,4 +687,5 @@
+@@ -636,4 +701,5 @@
    (void)unused;
    touch_stack(8);
 +  u32 rejected = 0;
    for (;;) {
      WaitForSingleObject(filled_event, 250);
-@@ -641,11 +693,21 @@
+@@ -641,11 +707,21 @@
        omx_buffer *b = 0;
        int run;
 -      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; lock_out(&lk);
@@ -476,13 +503,13 @@
 +        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x", b->filled, b->flags); }
          broken = 0;                                    /* it copes */
          u32 a = GetTickCount() - came_at(b);
-@@ -714,4 +776,5 @@
+@@ -714,4 +790,5 @@
    slot_out = slot_in; slots_full = 0; video_failed = 0; wanted = 1; asked++;
    lock_out(&lk);
 +  SetEvent(room);
    SetEvent(work);
  }
-@@ -721,4 +784,5 @@
+@@ -721,4 +798,5 @@
    if (!work) return;
    lock_in(&lk); wanted = 0; asked++; lock_out(&lk);
 +  SetEvent(room);
